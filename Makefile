@@ -1,4 +1,4 @@
-.PHONY: setup lint build test docs
+.PHONY: setup lint build test docs ingest
 
 setup:
 	uv sync --all-groups
@@ -16,3 +16,6 @@ test:
 
 docs:
 	cd dbt && uv run dbt docs generate --profiles-dir . && uv run dbt docs serve --profiles-dir .
+
+ingest:
+	uv run fx-loader

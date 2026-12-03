@@ -172,3 +172,41 @@ models:
         description: "Longitude of the distribution center."
       - name: distribution_center_geom
         description: "Geographic point of the distribution center."
+
+  - name: stg_fx_rates
+    description: >
+      One row per (rate_date, base_currency, quote_currency). Daily ECB reference FX rates,
+      EUR base, business days only. 1 base_currency = `rate` quote_currency.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [rate_date, base_currency, quote_currency]
+    columns:
+      - name: rate_date
+        description: "ECB reference date of the rate."
+        data_tests:
+          - not_null
+      - name: base_currency
+        description: "Base currency (ISO 4217)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["EUR"]
+      - name: quote_currency
+        description: "Quote currency (ISO 4217)."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["SEK", "USD", "GBP"]
+      - name: rate
+        description: "Units of quote_currency per 1 unit of base_currency."
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: loaded_at
+        description: "UTC timestamp of the load run that wrote the row."
