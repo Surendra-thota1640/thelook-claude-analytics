@@ -1,0 +1,190 @@
+version: 2
+
+models:
+  - name: int_orders_enriched
+    description: >
+      One row per order item, joining stg_order_items with its order, product and customer.
+      Sale price is converted from USD to EUR and SEK using stg_fx_rates with an as-of join:
+      the latest EUR-based rate on or before the order date. No fallback rate is used.
+    columns:
+      - name: order_item_id
+        description: "Primary key."
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        description: "FK to stg_orders."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: user_id
+        description: "FK to stg_users (the ordering customer)."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_users')
+                field: user_id
+      - name: product_id
+        description: "FK to stg_products."
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: inventory_item_id
+        description: "Physical inventory item fulfilled."
+      - name: order_status
+        description: "Status of the parent order."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Processing", "Shipped", "Complete", "Cancelled", "Returned"]
+      - name: item_status
+        description: "Status of this order item."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Processing", "Shipped", "Complete", "Cancelled", "Returned"]
+      - name: order_created_at
+        description: "Timestamp the parent order was placed."
+      - name: order_date
+        description: "UTC date of order_created_at; the date used for FX conversion."
+        data_tests:
+          - not_null
+      - name: item_shipped_at
+        description: "Timestamp the item shipped; null if not shipped."
+      - name: item_delivered_at
+        description: "Timestamp the item was delivered; null if not delivered."
+      - name: item_returned_at
+        description: "Timestamp the item was returned; null if not returned."
+      - name: product_name
+        description: "Product name."
+      - name: brand
+        description: "Product brand."
+      - name: category
+        description: "Product category."
+      - name: department
+        description: "Product department (Men/Women)."
+      - name: distribution_center_id
+        description: "Distribution center that stocks the product."
+      - name: country
+        description: "Customer country, normalized to English names."
+      - name: state
+        description: "Customer state or province."
+      - name: city
+        description: "Customer city."
+      - name: is_cancelled_or_returned
+        description: "True when the item status is Cancelled or Returned (excluded from net revenue)."
+      - name: sale_price_usd
+        description: "Item sale price in USD (source currency)."
+      - name: product_cost_usd
+        description: "Product unit cost in USD."
+      - name: retail_price_usd
+        description: "Product list price in USD."
+      - name: fx_rate_date
+        description: "Date of the FX rates applied."
+        data_tests:
+          - not_null
+      - name: usd_per_eur
+        description: "USD per 1 EUR on fx_rate_date."
+        data_tests:
+          - not_null
+      - name: sek_per_eur
+        description: "SEK per 1 EUR on fx_rate_date."
+        data_tests:
+          - not_null
+      - name: sale_price_eur
+        description: "Sale price converted to EUR (sale_price_usd / usd_per_eur)."
+        data_tests:
+          - not_null
+      - name: sale_price_sek
+        description: "Sale price converted to SEK (sale_price_eur * sek_per_eur)."
+        data_tests:
+          - not_null
+
+  - name: int_events_sessionized
+    description: >
+      One row per web session, rolled up from stg_events. Landing attributes come from the
+      session's first event (by sequence_number), exit attributes from its last.
+    columns:
+      - name: session_id
+        description: "Primary key."
+        data_tests:
+          - unique
+          - not_null
+      - name: user_id
+        description: "Signed-in user for the session; null for anonymous sessions."
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_users')
+                field: user_id
+      - name: is_identified_user
+        description: "True when the session belongs to a signed-in user."
+      - name: session_started_at
+        description: "Timestamp of the first event."
+      - name: session_ended_at
+        description: "Timestamp of the last event."
+      - name: session_date
+        description: "UTC date of session_started_at."
+      - name: session_duration_seconds
+        description: "Seconds between first and last event."
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: event_count
+        description: "Number of events in the session."
+      - name: home_views
+        description: "Count of home page events."
+      - name: department_views
+        description: "Count of department page events."
+      - name: product_views
+        description: "Count of product page events."
+      - name: cart_events
+        description: "Count of add-to-cart events."
+      - name: purchase_events
+        description: "Count of purchase events."
+      - name: cancel_events
+        description: "Count of cancel events."
+      - name: has_cart
+        description: "True if the session added anything to cart."
+      - name: has_purchase
+        description: "True if the session included a purchase."
+      - name: landing_event_type
+        description: "Event type of the first event."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["home", "department", "product", "cart", "purchase", "cancel"]
+      - name: landing_uri
+        description: "Page path of the first event."
+      - name: exit_event_type
+        description: "Event type of the last event."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["home", "department", "product", "cart", "purchase", "cancel"]
+      - name: exit_uri
+        description: "Page path of the last event."
+      - name: browser
+        description: "Browser of the first event."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Chrome", "Firefox", "Safari", "IE", "Other"]
+      - name: traffic_source
+        description: "Traffic source of the first event."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Email", "Adwords", "Facebook", "YouTube", "Organic"]
+      - name: city
+        description: "City derived from the client location of the first event."
+      - name: state
+        description: "State derived from the client location of the first event."

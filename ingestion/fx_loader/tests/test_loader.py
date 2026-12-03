@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from fx_loader.client import FxRate
-from fx_loader.loader import SCHEMA, load_rates, to_rows
+from fx_loader.loader import SCHEMA, earliest_order_date, load_rates, to_rows
 from google.cloud import bigquery
 
 LOADED_AT = datetime(2026, 12, 3, 6, 0, tzinfo=UTC)
@@ -79,3 +79,33 @@ def test_load_rates_refuses_empty_truncate() -> None:
     with pytest.raises(ValueError, match="zero rows"):
         load_rates(client, [], dataset="d", table="t", loaded_at=LOADED_AT)
     client.load_table_from_json.assert_not_called()
+
+
+def _client_returning(rows: list[dict]) -> MagicMock:
+    client = MagicMock(spec=bigquery.Client)
+    client.query.return_value.result.return_value = rows
+    return client
+
+
+def test_earliest_order_date_queries_min_created_at() -> None:
+    client = _client_returning([{"earliest": date(2019, 1, 2)}])
+
+    assert earliest_order_date(client, "proj.thelook_dev_staging.stg_orders") == date(2019, 1, 2)
+
+    sql = client.query.call_args.args[0]
+    assert "min(date(created_at))" in sql
+    assert "`proj.thelook_dev_staging.stg_orders`" in sql
+    assert client.query.call_args.kwargs["job_config"].maximum_bytes_billed > 0
+
+
+def test_earliest_order_date_rejects_empty_table() -> None:
+    with pytest.raises(ValueError, match="no orders"):
+        earliest_order_date(_client_returning([{"earliest": None}]), "p.d.t")
+
+
+@pytest.mark.parametrize("bad", ["stg_orders", "p.d", "p.d.t; drop table x", "p.d.`t`"])
+def test_earliest_order_date_rejects_malformed_table_id(bad: str) -> None:
+    client = _client_returning([])
+    with pytest.raises(ValueError, match="project.dataset.table"):
+        earliest_order_date(client, bad)
+    client.query.assert_not_called()

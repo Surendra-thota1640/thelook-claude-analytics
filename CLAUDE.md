@@ -17,12 +17,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Folder Layout
 ```
 dbt/models/
-  staging/      stg_* — thin wrappers over sources; one-to-one with raw tables
-  intermediate/ int_* — joins and reshaping; never exposed to BI tools
-  marts/core/   fct_*, dim_* — final grain facts and conformed dimensions
+  staging/      stg_* — views; thin wrappers over sources; one-to-one with raw tables
+  silver/       int_* — tables; joins and reshaping; never exposed to BI tools (see docs/adr/0001)
+  gold/         fct_*, dim_* — tables; final grain facts and conformed dimensions
 dbt/tests/      singular SQL tests
 dbt/macros/     reusable Jinja macros
+ingestion/      uv workspace packages that land raw data in thelook_bronze (e.g. fx_loader → `make ingest`)
 ```
+
+Gold models have **enforced contracts** (set in `dbt_project.yml`): every column needs
+`data_type` (NUMERIC with explicit precision, e.g. `numeric(29, 2)`) and a `description`.
+Cluster gold tables with `cluster_by` (country/category where the grain has them); never `partition_by`.
 
 ## Naming Conventions
 | Prefix | Layer        | Example                    |
@@ -40,7 +45,8 @@ dbt/macros/     reusable Jinja macros
 ## Running Checks
 ```bash
 make lint    # ruff check + sqlfluff lint dbt/models
-make build   # dbt run (dev target → thelook_dev)
-make test    # dbt test (schema + singular tests)
+make build   # dbt build: run + test all models (dev target → thelook_dev)
+make test    # pytest (ingestion) + dbt test (schema + singular tests)
 make docs    # dbt docs generate + serve
+make ingest  # fx-loader: Frankfurter FX rates → thelook_bronze.fx_rates_raw
 ```
