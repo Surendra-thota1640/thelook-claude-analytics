@@ -17,6 +17,10 @@ that `CLAUDE.md` describes.
     cost-guard.md             subagent: dry-runs SQL against the 1 GB budget
   commands/
     new-model.md              /new-model slash command
+  skills/
+    thelook-analytics/        answers business questions via MetricFlow + gold marts
+      SKILL.md
+      reference/{metrics,tables,query_patterns}.md
 ```
 
 Requirements: `python3` on PATH (the hooks use only the standard library), and `make setup`
@@ -147,6 +151,28 @@ Scaffolds a model following CLAUDE.md, for example
 
 Its `allowed-tools` frontmatter limits it to file tools plus `uv`, `make` and read-only
 `git`.
+
+---
+
+## Skills (`.claude/skills/`)
+
+### `thelook-analytics`
+Loads automatically when someone asks a business question about orders, revenue,
+customers, products, categories, countries or channels. It puts ADR 0002 into practice:
+- **Golden rules:** use only MetricFlow metrics for aggregates and gold marts for
+  lookups; dry-run every query with `scripts/dry_run.py`; `LIMIT 100`; ask once if a term
+  is ambiguous; never invent a metric.
+- **Terminology map:** maps business words to metrics and dimensions ("sales" is
+  `revenue_sek`, "new customers" is `new_customers`, "channel" is
+  `customer__traffic_source`).
+- **`reference/metrics.md`:** each metric's definition, grain, exclusions and pitfalls.
+  It points to `_semantic.yml` and contains no formulas.
+- **`reference/tables.md`:** the gold marts with their columns, types, grain and
+  clustering, generated from the `_gold.yml` contracts. Regenerate it when the contracts change.
+- **`reference/query_patterns.md`:** 5 tested queries (4 MetricFlow, 1 gold lookup), each
+  with its dry-run size and sample output.
+
+Keep `SKILL.md` under 80 lines; details belong in `reference/`.
 
 ---
 
