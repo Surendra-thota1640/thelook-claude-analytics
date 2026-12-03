@@ -9,15 +9,27 @@
       "Bash(bq query --dry_run:*)",
       "Bash(bq query --use_legacy_sql=false --dry_run:*)",
       "Bash(bq ls:*)",
-      "Bash(bq show:*)"
+      "Bash(bq show:*)",
+      "mcp__bigquery__execute_sql",
+      "mcp__bigquery__list_dataset_ids",
+      "mcp__bigquery__list_table_ids",
+      "mcp__bigquery__get_dataset_info",
+      "mcp__bigquery__get_table_info"
     ],
     "deny": [
       "Bash(bq rm:*)",
       "Bash(bq update:*)",
       "Bash(bq mk --force:*)",
-      "Bash(bq mk -f:*)"
+      "Bash(bq mk -f:*)",
+      "mcp__bigquery__analyze_contribution",
+      "mcp__bigquery__forecast",
+      "mcp__bigquery__ask_data_insights",
+      "mcp__bigquery__search_catalog"
     ]
   },
+  "enabledMcpjsonServers": [
+    "bigquery"
+  ],
   "hooks": {
     "PreToolUse": [
       {
@@ -26,6 +38,16 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/block_destructive_bq.py\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__bigquery__execute_sql",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/readonly_bq_mcp.py\"",
             "timeout": 10
           }
         ]

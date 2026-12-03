@@ -1,0 +1,243 @@
+# Golden questions for the thelook analytics copilot (Claude Code + thelook-analytics skill).
+#
+# Each question has:
+#   id, question  the prompt sent to `claude -p` (fixed periods, so answers don't drift)
+#   answer_type   number (1% relative tolerance) | text (case-insensitive exact) | id (exact)
+#   unit          what the number means; also told to Claude so it answers in that unit
+#   sql           independent SQL that computes the verified answer: one row, one column
+#                 named `answer`. It reads the gold marts directly, so it is a check on the
+#                 semantic layer as well as on the copilot. Not a governed metric (ADR 0002).
+#   expected      written by `uv run python evals/run_evals.py --compute-expected`.
+#                 Recompute after `make build`: dbt rebuilds the marts from a source that
+#                 changes daily, so recent periods can change.
+#   expected_computed_at  when `expected` was last computed (UTC).
+questions:
+- id: q01_revenue_2025
+  question: What was total net revenue in SEK in 2025?
+  answer_type: number
+  unit: SEK
+  sql: |
+    select round(sum(net_sale_price_sek), 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2025-01-01' and '2025-12-31'
+  expected: 16854636.67
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q02_revenue_germany_q3_2026
+  question: What was net revenue in SEK from Germany in Q3 2026?
+  answer_type: number
+  unit: SEK
+  sql: |
+    select round(sum(net_sale_price_sek), 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where country = 'Germany' and order_date between '2026-07-01' and '2026-09-30'
+  expected: 329558.49
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q03_orders_oct_2026
+  question: How many orders were placed in October 2026, counting every status?
+  answer_type: number
+  unit: orders
+  sql: |
+    select count(distinct order_id) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2026-10-01' and '2026-10-31'
+  expected: 5421.0
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q04_net_orders_oct_2026
+  question: How many net orders (orders with at least one item not cancelled or returned) were placed
+    in October 2026?
+  answer_type: number
+  unit: orders
+  sql: |
+    select count(distinct if(not is_cancelled_or_returned, order_id, null)) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2026-10-01' and '2026-10-31'
+  expected: 4089.0
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q05_aov_2025
+  question: What was the average order value in SEK in 2025?
+  answer_type: number
+  unit: SEK per order
+  sql: |
+    select round(
+        sum(net_sale_price_sek)
+        / count(distinct if(not is_cancelled_or_returned, order_id, null)), 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2025-01-01' and '2025-12-31'
+  expected: 839.42
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q06_aov_us_nov_2026
+  question: What was the average order value in SEK in the United States in November 2026?
+  answer_type: number
+  unit: SEK per order
+  sql: |
+    select round(
+        sum(net_sale_price_sek)
+        / count(distinct if(not is_cancelled_or_returned, order_id, null)), 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where country = 'United States' and order_date between '2026-11-01' and '2026-11-30'
+  expected: 859.65
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q07_top_country_q3_2026
+  question: Which country had the highest net revenue in Q3 2026?
+  answer_type: text
+  unit: country name
+  sql: |
+    select country as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2026-07-01' and '2026-09-30'
+    group by country
+    order by sum(net_sale_price_sek) desc
+    limit 1
+  expected: China
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q08_top_category_2025
+  question: Which product category had the highest net revenue in 2025?
+  answer_type: text
+  unit: category name
+  sql: |
+    select category as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2025-01-01' and '2025-12-31'
+    group by category
+    order by sum(net_sale_price_sek) desc
+    limit 1
+  expected: Outerwear & Coats
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q09_revenue_jeans_2025
+  question: How much net revenue in SEK did the Jeans category bring in during 2025?
+  answer_type: number
+  unit: SEK
+  sql: |
+    select round(sum(net_sale_price_sek), 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where category = 'Jeans' and order_date between '2025-01-01' and '2025-12-31'
+  expected: 1933552.97
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q10_women_share_2025
+  question: What share of 2025 net revenue came from the Women department, as a percentage?
+  answer_type: number
+  unit: percent (0-100)
+  sql: |
+    select round(
+        100 * sum(if(department = 'Women', net_sale_price_sek, 0)) / sum(net_sale_price_sek), 2)
+        as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2025-01-01' and '2025-12-31'
+  expected: 47.31
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q11_new_customers_2025
+  question: How many new customers (first order placed in the year) did we get in 2025?
+  answer_type: number
+  unit: customers
+  sql: |
+    select countif(has_ordered) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.dim_customers`
+    where first_order_date between '2025-01-01' and '2025-12-31'
+  expected: 16438.0
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q12_new_customers_search_2024
+  question: How many new customers acquired through the Search channel placed their first order in 2024?
+  answer_type: number
+  unit: customers
+  sql: |
+    select countif(has_ordered) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.dim_customers`
+    where acquisition_source = 'Search'
+      and first_order_date between '2024-01-01' and '2024-12-31'
+  expected: 8656.0
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q13_repeat_rate_2023
+  question: What is the repeat purchase rate of the 2023 customer cohort (customers whose first order
+    was in 2023), as a percentage?
+  answer_type: number
+  unit: percent (0-100)
+  sql: |
+    select round(100 * countif(lifetime_orders >= 2) / countif(has_ordered), 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.dim_customers`
+    where first_order_date between '2023-01-01' and '2023-12-31'
+  expected: 45.3
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q14_repeat_customers_brazil_2024
+  question: How many repeat customers are there in Brazil among customers whose first order was in 2024?
+  answer_type: number
+  unit: customers
+  sql: |
+    select countif(lifetime_orders >= 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.dim_customers`
+    where country = 'Brazil' and first_order_date between '2024-01-01' and '2024-12-31'
+  expected: 734.0
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q15_revenue_growth_nov_2026
+  question: By what percentage did total net revenue in SEK change from October 2026 to November 2026?
+  answer_type: number
+  unit: percent change (e.g. 12.5 for +12.5%)
+  sql: |
+    select round(
+        100 * (sum(if(order_date >= '2026-11-01', net_sale_price_sek, 0))
+            / sum(if(order_date < '2026-11-01', net_sale_price_sek, 0)) - 1), 2) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2026-10-01' and '2026-11-30'
+  expected: 43.11
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q16_weakest_growth_country_nov_2026
+  question: Which country had the lowest percentage growth in net revenue from October 2026 to November
+    2026?
+  answer_type: text
+  unit: country name
+  sql: |
+    select country as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2026-10-01' and '2026-11-30'
+    group by country
+    order by
+        sum(if(order_date >= '2026-11-01', net_sale_price_sek, 0))
+        / nullif(sum(if(order_date < '2026-11-01', net_sale_price_sek, 0)), 0)
+    limit 1
+  expected: Belgium
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q17_best_month_2025
+  question: Which month of 2025 had the highest net revenue? Answer in YYYY-MM format.
+  answer_type: text
+  unit: month as YYYY-MM
+  sql: |
+    select format_date('%Y-%m', date_trunc(order_date, month)) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_order_items`
+    where order_date between '2025-01-01' and '2025-12-31'
+    group by answer
+    order by sum(net_sale_price_sek) desc
+    limit 1
+  expected: 2025-12
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q18_cancelled_orders_2025
+  question: How many orders placed in 2025 have the status Cancelled?
+  answer_type: number
+  unit: orders
+  sql: |
+    select count(order_id) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_orders`
+    where order_status = 'Cancelled' and order_date between '2025-01-01' and '2025-12-31'
+  expected: 4052.0
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q19_biggest_order_france_nov_2026
+  question: What is the order ID of the order from France in November 2026 with the highest net revenue
+    in SEK?
+  answer_type: id
+  unit: order_id
+  sql: |
+    select order_id as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.fct_orders`
+    where country = 'France' and order_date between '2026-11-01' and '2026-11-30'
+    order by net_revenue_sek desc
+    limit 1
+  expected: 61063
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
+- id: q20_signups_2025
+  question: How many customer accounts were created (signups, by sign-up date in UTC) in 2025?
+  answer_type: number
+  unit: customers
+  sql: |
+    select count(customer_id) as answer
+    from `intricate-ward-516615-q8.thelook_dev_gold.dim_customers`
+    where signed_up_at >= '2025-01-01' and signed_up_at < '2026-01-01'
+  expected: 12487.0
+  expected_computed_at: '2026-12-03T22:29:41+00:00'
