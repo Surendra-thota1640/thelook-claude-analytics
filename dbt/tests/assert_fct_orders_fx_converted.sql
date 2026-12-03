@@ -1,5 +1,7 @@
 -- Every order must have revenue converted to both EUR and SEK, from an FX rate dated on or
--- before the order (as-of join, no fallback). Returns offending orders; passes when empty.
+-- before the order (as-of join, no fallback) and at most 5 days older than the order.
+-- ECB skips weekends and TARGET holidays (longest gap: 4 days over Easter), so a bigger gap
+-- means fx_rates_raw is stale: run `make ingest`. Returns offending orders; passes when empty.
 select
     order_id,
     order_date,
@@ -16,3 +18,4 @@ where
     or net_revenue_sek is null
     or fx_rate_date is null
     or fx_rate_date > order_date
+    or date_diff(order_date, fx_rate_date, day) > 5

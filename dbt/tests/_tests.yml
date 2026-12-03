@@ -4,4 +4,10 @@ data_tests:
   - name: assert_fct_orders_fx_converted
     description: >
       Every fct_orders row has non-null EUR and SEK revenue (gross and net) and an FX rate
-      dated on or before the order date.
+      dated on or before the order date and no more than 5 days older (staleness guard).
+
+  - name: assert_fct_orders_items_reconcile
+    description: >
+      Every order in stg_orders appears in fct_orders with item_count equal to its number of
+      rows in stg_order_items. Catches items dropped by inner joins upstream (e.g. a product
+      or user missing from staging).
