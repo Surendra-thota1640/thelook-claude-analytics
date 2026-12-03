@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "dbt-bigquery>=1.9",
+    "fx-loader",
 ]
 
 [dependency-groups]
@@ -12,7 +13,14 @@ dev = [
     "sqlfluff-templater-dbt>=3.0",
     "ruff>=0.8",
     "pre-commit>=4.0",
+    "pytest>=8.0",
 ]
+
+[tool.uv.workspace]
+members = ["ingestion/fx_loader"]
+
+[tool.uv.sources]
+fx-loader = { workspace = true }
 
 [tool.ruff]
 line-length = 120

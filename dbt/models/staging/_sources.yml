@@ -165,3 +165,31 @@ sources:
             description: "Longitude of the distribution center."
           - name: distribution_center_geom
             description: "Geographic point of the distribution center."
+
+  - name: thelook_bronze
+    database: "{{ target.project }}"
+    schema: thelook_bronze
+    description: >
+      Raw data landed by in-repo ingestion jobs (see ingestion/). Tables are fully
+      replaced on each load via BigQuery LOAD jobs with WRITE_TRUNCATE.
+    tables:
+      - name: fx_rates_raw
+        description: >
+          Daily ECB reference FX rates from the Frankfurter API (api.frankfurter.dev),
+          EUR base, last 365 days. Business days only. Loaded by `make ingest`.
+        config:
+          loaded_at_field: loaded_at
+          freshness:
+            warn_after: {count: 2, period: day}
+            error_after: {count: 7, period: day}
+        columns:
+          - name: rate_date
+            description: "ECB reference date of the rate."
+          - name: base
+            description: "Base currency (ISO 4217); always EUR."
+          - name: currency
+            description: "Quote currency (ISO 4217): SEK, USD or GBP."
+          - name: rate
+            description: "Units of `currency` per 1 unit of `base`."
+          - name: loaded_at
+            description: "UTC timestamp of the load run that wrote the row."
