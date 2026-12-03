@@ -4,19 +4,164 @@ sources:
   - name: thelook_ecommerce
     database: bigquery-public-data
     schema: thelook_ecommerce
-    description: "TheLook ecommerce public dataset (US multi-region)."
+    description: >
+      TheLook fictitious ecommerce clothing retailer, published by Google as a BigQuery
+      public dataset (US multi-region). Data is synthetic and regenerated daily.
     tables:
       - name: orders
-        description: "One row per order."
+        description: "One row per customer order."
+        config:
+          loaded_at_field: created_at
+          freshness:
+            warn_after: {count: 36, period: hour}
+            error_after: {count: 72, period: hour}
+        columns:
+          - name: order_id
+            description: "Unique identifier of the order."
+          - name: user_id
+            description: "Identifier of the user who placed the order."
+          - name: status
+            description: "Current order status (e.g. Processing, Shipped, Complete, Cancelled, Returned)."
+          - name: gender
+            description: "Gender of the ordering user, denormalized from users."
+          - name: created_at
+            description: "Timestamp when the order was placed."
+          - name: returned_at
+            description: "Timestamp when the order was returned; null if not returned."
+          - name: shipped_at
+            description: "Timestamp when the order shipped; null if not shipped."
+          - name: delivered_at
+            description: "Timestamp when the order was delivered; null if not delivered."
+          - name: num_of_item
+            description: "Number of items in the order."
+
       - name: order_items
         description: "One row per item within an order."
+        columns:
+          - name: id
+            description: "Unique identifier of the order item."
+          - name: order_id
+            description: "Identifier of the parent order."
+          - name: user_id
+            description: "Identifier of the user who placed the order."
+          - name: product_id
+            description: "Identifier of the product sold."
+          - name: inventory_item_id
+            description: "Identifier of the physical inventory item fulfilled."
+          - name: status
+            description: "Item-level fulfillment status."
+          - name: created_at
+            description: "Timestamp when the item was ordered."
+          - name: shipped_at
+            description: "Timestamp when the item shipped; null if not shipped."
+          - name: delivered_at
+            description: "Timestamp when the item was delivered; null if not delivered."
+          - name: returned_at
+            description: "Timestamp when the item was returned; null if not returned."
+          - name: sale_price
+            description: "Price the item sold for, in USD."
+
       - name: users
         description: "One row per registered user."
+        columns:
+          - name: id
+            description: "Unique identifier of the user."
+          - name: first_name
+            description: "User first name."
+          - name: last_name
+            description: "User last name."
+          - name: email
+            description: "User email address."
+          - name: age
+            description: "User age."
+          - name: gender
+            description: "User gender (M/F)."
+          - name: state
+            description: "State or province of the user's address."
+          - name: street_address
+            description: "Street address of the user."
+          - name: postal_code
+            description: "Postal code of the user's address."
+          - name: city
+            description: "City of the user's address."
+          - name: country
+            description: "Country of the user's address."
+          - name: latitude
+            description: "Latitude of the user's address."
+          - name: longitude
+            description: "Longitude of the user's address."
+          - name: traffic_source
+            description: "Acquisition channel through which the user signed up."
+          - name: created_at
+            description: "Timestamp when the account was created."
+          - name: user_geom
+            description: "Geographic point of the user's address."
+
       - name: products
-        description: "One row per product SKU."
+        description: "One row per product SKU in the catalog."
+        columns:
+          - name: id
+            description: "Unique identifier of the product."
+          - name: cost
+            description: "Unit cost of the product to the retailer, in USD."
+          - name: category
+            description: "Product category (e.g. Jeans, Swim)."
+          - name: name
+            description: "Product name."
+          - name: brand
+            description: "Product brand."
+          - name: retail_price
+            description: "List retail price, in USD."
+          - name: department
+            description: "Department the product belongs to (Men/Women)."
+          - name: sku
+            description: "Stock keeping unit code."
+          - name: distribution_center_id
+            description: "Identifier of the distribution center that stocks the product."
+
       - name: inventory_items
         description: "One row per physical inventory item."
+
       - name: events
-        description: "Raw clickstream events."
+        description: "One row per website clickstream event."
+        columns:
+          - name: id
+            description: "Unique identifier of the event."
+          - name: user_id
+            description: "Identifier of the logged-in user; null for anonymous sessions."
+          - name: sequence_number
+            description: "Order of the event within its session."
+          - name: session_id
+            description: "Identifier of the browsing session."
+          - name: created_at
+            description: "Timestamp when the event occurred."
+          - name: ip_address
+            description: "IP address of the client."
+          - name: city
+            description: "City derived from the client location."
+          - name: state
+            description: "State derived from the client location."
+          - name: postal_code
+            description: "Postal code derived from the client location."
+          - name: browser
+            description: "Browser used by the client."
+          - name: traffic_source
+            description: "Traffic source of the session (e.g. Email, Adwords, Organic)."
+          - name: uri
+            description: "Page path requested."
+          - name: event_type
+            description: "Type of event (e.g. home, product, cart, purchase)."
+
       - name: distribution_centers
-        description: "Fulfillment center locations."
+        description: "One row per fulfillment center."
+        columns:
+          - name: id
+            description: "Unique identifier of the distribution center."
+          - name: name
+            description: "Distribution center name (city, state)."
+          - name: latitude
+            description: "Latitude of the distribution center."
+          - name: longitude
+            description: "Longitude of the distribution center."
+          - name: distribution_center_geom
+            description: "Geographic point of the distribution center."
