@@ -1,0 +1,9 @@
+version: 2
+
+macros:
+  - name: normalize_country
+    description: "CASE expression mapping localized country names (Deutschland, España, Brasil) to English."
+    arguments:
+      - name: column
+        type: string
+        description: "SQL expression holding the raw country name."

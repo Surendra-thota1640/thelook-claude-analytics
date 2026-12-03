@@ -1,0 +1,383 @@
+version: 2
+
+# Gold marts: contracts are enforced for every model (see dbt_project.yml +contract).
+# BigQuery enforces not_null; primary_key is declared NOT ENFORCED and backed by tests.
+
+models:
+  - name: fct_orders
+    description: >
+      One row per customer order. Revenue in USD (source currency) and converted to EUR and
+      SEK with an as-of FX join (latest rate on or before order_date; no fallback). Gross
+      includes all items; net excludes cancelled and returned items.
+      Clustered by country.
+    constraints:
+      - type: primary_key
+        columns: [order_id]
+        warn_unenforced: false
+    columns:
+      - name: order_id
+        description: "Primary key: unique identifier of the order."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: customer_id
+        description: "Customer who placed the order. FK to dim_customers."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: order_status
+        description: "Order status: Processing, Shipped, Complete, Cancelled or Returned."
+        data_type: string
+        constraints:
+          - type: not_null
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Processing", "Shipped", "Complete", "Cancelled", "Returned"]
+      - name: order_created_at
+        description: "Timestamp (UTC) the order was placed."
+        data_type: timestamp
+        constraints:
+          - type: not_null
+      - name: order_date
+        description: "UTC date the order was placed; the date used to pick FX rates."
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: country
+        description: "Customer country (English name). Cluster key."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: &countries
+                  - "Australia"
+                  - "Austria"
+                  - "Belgium"
+                  - "Brazil"
+                  - "China"
+                  - "Colombia"
+                  - "France"
+                  - "Germany"
+                  - "Japan"
+                  - "Poland"
+                  - "South Korea"
+                  - "Spain"
+                  - "United Kingdom"
+                  - "United States"
+              config:
+                severity: warn
+      - name: item_count
+        description: "Number of items in the order, all statuses."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: net_item_count
+        description: "Number of items excluding cancelled and returned."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: gross_revenue_usd
+        description: "Sum of item sale prices in USD, all statuses."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: gross_revenue_eur
+        description: "gross_revenue_usd converted to EUR at the order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: gross_revenue_sek
+        description: "gross_revenue_usd converted to SEK at the order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_revenue_usd
+        description: "Sum of item sale prices in USD excluding cancelled and returned items."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_revenue_eur
+        description: "net_revenue_usd converted to EUR at the order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_revenue_sek
+        description: "net_revenue_usd converted to SEK at the order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: fx_rate_date
+        description: "Date of the ECB reference rates used for conversion."
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: usd_per_eur
+        description: "USD per 1 EUR on fx_rate_date."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null
+      - name: sek_per_eur
+        description: "SEK per 1 EUR on fx_rate_date."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null
+
+  - name: fct_daily_sales
+    description: >
+      Daily sales by customer country and product category (grain: sales_date x country x
+      category), built from order items. Revenue in USD, EUR and SEK at order-date FX rates.
+      Clustered by country, category.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [sales_date, country, category]
+    columns:
+      - name: sales_date
+        description: "UTC date the orders were placed."
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: country
+        description: "Customer country (English name). Cluster key."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: *countries
+              config:
+                severity: warn
+      - name: category
+        description: "Product category. Cluster key. Matches dim_products.category."
+        data_type: string
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: category
+      - name: order_count
+        description: "Distinct orders containing at least one item in this category."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: items_ordered
+        description: "Items ordered, all statuses."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: net_items_sold
+        description: "Items ordered excluding cancelled and returned."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: items_cancelled
+        description: "Items with status Cancelled."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: items_returned
+        description: "Items with status Returned."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: gross_revenue_usd
+        description: "Sum of item sale prices in USD, all statuses."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_revenue_usd
+        description: "Sum of item sale prices in USD excluding cancelled and returned items."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_revenue_eur
+        description: "Net revenue converted to EUR at each order's order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_revenue_sek
+        description: "Net revenue converted to SEK at each order's order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_cost_usd
+        description: "Product cost in USD of the net items sold."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: net_gross_margin_usd
+        description: "net_revenue_usd minus net_cost_usd."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+
+  - name: dim_customers
+    description: >
+      One row per registered user, with profile attributes and lifetime order metrics
+      (net of cancelled/returned items). Users who never ordered are included with zero
+      metrics. Clustered by country.
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
+        warn_unenforced: false
+    columns:
+      - name: customer_id
+        description: "Primary key: thelook user id."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: first_name
+        description: "Customer first name."
+        data_type: string
+      - name: last_name
+        description: "Customer last name."
+        data_type: string
+      - name: email
+        description: "Customer email address (synthetic data)."
+        data_type: string
+      - name: age
+        description: "Customer age in years."
+        data_type: int64
+      - name: gender
+        description: "Customer gender: M or F."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["M", "F"]
+      - name: street_address
+        description: "Street address."
+        data_type: string
+      - name: postal_code
+        description: "Postal code."
+        data_type: string
+      - name: city
+        description: "City."
+        data_type: string
+      - name: state
+        description: "State or province."
+        data_type: string
+      - name: country
+        description: "Country, normalized to English names. Cluster key."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: *countries
+              config:
+                severity: warn
+      - name: latitude
+        description: "Latitude of the address."
+        data_type: float64
+      - name: longitude
+        description: "Longitude of the address."
+        data_type: float64
+      - name: acquisition_source
+        description: "Channel the customer signed up through."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Search", "Organic", "Facebook", "Email", "Display"]
+      - name: signed_up_at
+        description: "Timestamp the account was created."
+        data_type: timestamp
+      - name: first_order_date
+        description: "Date of the customer's first order; null if never ordered."
+        data_type: date
+      - name: last_order_date
+        description: "Date of the customer's most recent order; null if never ordered."
+        data_type: date
+      - name: lifetime_orders
+        description: "Number of orders placed, all statuses."
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: lifetime_net_revenue_usd
+        description: "Lifetime net revenue in USD (excludes cancelled and returned items)."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: lifetime_net_revenue_eur
+        description: "Lifetime net revenue in EUR, each item converted at its order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: lifetime_net_revenue_sek
+        description: "Lifetime net revenue in SEK, each item converted at its order-date rate."
+        data_type: numeric(29, 2)
+        constraints:
+          - type: not_null
+      - name: has_ordered
+        description: "True if the customer has placed at least one order."
+        data_type: bool
+        constraints:
+          - type: not_null
+
+  - name: dim_products
+    description: >
+      One row per product with its category, department, pricing and fulfilling
+      distribution center. Clustered by category.
+    constraints:
+      - type: primary_key
+        columns: [product_id]
+        warn_unenforced: false
+    columns:
+      - name: product_id
+        description: "Primary key: thelook product id."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: product_name
+        description: "Product name; can be null in source."
+        data_type: string
+      - name: brand
+        description: "Brand; can be null in source."
+        data_type: string
+      - name: category
+        description: "Product category. Cluster key."
+        data_type: string
+        constraints:
+          - type: not_null
+      - name: department
+        description: "Department: Men or Women."
+        data_type: string
+        constraints:
+          - type: not_null
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Men", "Women"]
+      - name: sku
+        description: "Stock keeping unit."
+        data_type: string
+      - name: cost_usd
+        description: "Unit cost in USD, rounded to cents."
+        data_type: numeric(29, 2)
+      - name: retail_price_usd
+        description: "List price in USD, rounded to cents."
+        data_type: numeric(29, 2)
+      - name: distribution_center_id
+        description: "Distribution center that stocks the product. FK to stg_distribution_centers."
+        data_type: int64
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_distribution_centers')
+                field: distribution_center_id
+      - name: distribution_center_name
+        description: "Distribution center name (city, state)."
+        data_type: string

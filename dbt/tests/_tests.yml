@@ -1,0 +1,7 @@
+version: 2
+
+data_tests:
+  - name: assert_fct_orders_fx_converted
+    description: >
+      Every fct_orders row has non-null EUR and SEK revenue (gross and net) and an FX rate
+      dated on or before the order date.
