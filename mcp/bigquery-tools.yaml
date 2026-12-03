@@ -1,0 +1,58 @@
+# MCP Toolbox for Databases: BigQuery tools for Claude Code (see .mcp.json, docs/claude-setup.md).
+#
+# Based on the toolbox's own prebuilt config (`--prebuilt bigquery`, toolbox v1.18.0,
+# internal/prebuiltconfigs/tools/bigquery.yaml), with these changes:
+#   - allowedDatasets: prebuilt mode has no env var for it, so we ship our own config.
+#     The dbt dev target writes thelook_dev_{staging,silver,gold,semantic} (dbt appends the
+#     custom schema to `thelook_dev`); thelook_bronze holds raw ingested data.
+#   - writeMode: blocked. execute_sql then runs SELECT statements only.
+#   - maximumBytesBilled: 1 GB, the same as dbt/profiles.yml and scripts/dry_run.py.
+#   - Read-only tools only. analyze_contribution and forecast (BQML: they create models),
+#     ask_data_insights (sends data to the Gemini API) and search_catalog (Dataplex, not
+#     limited by allowedDatasets) are left out, and .claude/settings.json denies them too.
+kind: source
+name: bigquery-source
+type: bigquery
+project: intricate-ward-516615-q8
+location: US
+writeMode: blocked
+maximumBytesBilled: 1000000000
+maxQueryResultRows: 100
+allowedDatasets:
+  - thelook_dev_gold
+  - thelook_dev_semantic
+  - thelook_dev_silver
+  - thelook_dev_staging
+  - thelook_bronze
+---
+kind: tool
+name: execute_sql
+type: bigquery-execute-sql
+source: bigquery-source
+description: >
+  Run a read-only (SELECT) BigQuery statement. Only the thelook_dev_* and thelook_bronze
+  datasets are allowed. Dry-run first (scripts/dry_run.py); queries over 1 GB fail.
+---
+kind: tool
+name: get_dataset_info
+type: bigquery-get-dataset-info
+source: bigquery-source
+description: Use this tool to get dataset metadata.
+---
+kind: tool
+name: get_table_info
+type: bigquery-get-table-info
+source: bigquery-source
+description: Use this tool to get table metadata.
+---
+kind: tool
+name: list_dataset_ids
+type: bigquery-list-dataset-ids
+source: bigquery-source
+description: Use this tool to list datasets.
+---
+kind: tool
+name: list_table_ids
+type: bigquery-list-table-ids
+source: bigquery-source
+description: Use this tool to list tables.

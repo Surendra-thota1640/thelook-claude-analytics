@@ -10,6 +10,7 @@ that `CLAUDE.md` describes.
   settings.local.json         your personal overrides (git-ignored, optional)
   hooks/
     block_destructive_bq.py   PreToolUse: blocks destructive BigQuery commands
+    readonly_bq_mcp.py        PreToolUse: only SELECT/WITH through the BigQuery MCP server
     lint_sql.py               PostToolUse: runs sqlfluff on edited .sql files
   agents/
     sql-reviewer.md           subagent: reviews dbt SQL
@@ -21,6 +22,9 @@ that `CLAUDE.md` describes.
     thelook-analytics/        answers business questions via MetricFlow + gold marts
       SKILL.md
       reference/{metrics,tables,query_patterns}.md
+.mcp.json                     project MCP servers: `bigquery` (MCP Toolbox for Databases)
+mcp/bigquery-tools.yaml       toolbox config: read-only tools, allowed datasets, 1 GB cap
+evals/                        golden questions + runner for the copilot (`make evals`)
 ```
 
 Requirements: `python3` on PATH (the hooks use only the standard library), and `make setup`
@@ -38,6 +42,11 @@ already run so that `uv run sqlfluff` works.
 | `Bash(bq query --dry_run:*)`, `Bash(bq query --use_legacy_sql=false --dry_run:*)` | **allow** dry-run queries only (validate SQL and estimate bytes; nothing runs or is billed) |
 | `Bash(bq ls:*)`, `Bash(bq show:*)` | **allow** read-only metadata |
 | `Bash(bq rm:*)`, `Bash(bq update:*)`, `Bash(bq mk --force:*)`, `Bash(bq mk -f:*)` | **deny**: deleting, altering or force-recreating datasets and tables |
+| `mcp__bigquery__execute_sql`, `…__list_dataset_ids`, `…__list_table_ids`, `…__get_dataset_info`, `…__get_table_info` | **allow** the read-only BigQuery MCP tools (see [MCP](#mcp-bigquery-via-mcp-toolbox)) |
+| `mcp__bigquery__analyze_contribution`, `…__forecast`, `…__ask_data_insights`, `…__search_catalog` | **deny** the toolbox tools that write (BQML models) or reach beyond the allowed datasets, in case someone switches to `--prebuilt bigquery` |
+
+`enabledMcpjsonServers: ["bigquery"]` approves the `.mcp.json` server for everyone, so
+there's no first-run prompt and headless runs (`claude -p`, the evals) can use it.
 
 Anything not listed, including a real `bq query`, still asks for approval as usual.
 
@@ -79,9 +88,18 @@ stderr is shown to Claude.
 - If lint fails, the report goes back to Claude (exit 2) so it fixes the file right away,
   instead of the problem surfacing later at pre-commit.
 
+**PreToolUse, matcher `mcp__bigquery__execute_sql` → `.claude/hooks/readonly_bq_mcp.py`**
+- Every statement sent through the MCP server must start with `SELECT` or `WITH` (after
+  comments and parentheses; semicolons inside string literals are ignored). Anything else,
+  including `DECLARE` and `EXECUTE IMMEDIATE`, is blocked with exit 2.
+- It's the third layer, behind the toolbox's own `writeMode: blocked` and `allowedDatasets`
+  checks. It's deterministic and runs before any request leaves your machine.
+  Tests: `scripts/tests/test_readonly_bq_mcp.py`.
+
 To test a hook by hand:
 ```bash
 echo '{"tool_input":{"command":"bq ls"}}' | python3 .claude/hooks/block_destructive_bq.py; echo $?
+echo '{"tool_input":{"sql":"select 1"}}' | python3 .claude/hooks/readonly_bq_mcp.py; echo $?
 echo '{"tool_input":{"file_path":"'$PWD'/dbt/models/gold/fct_orders.sql"}}' \
   | CLAUDE_PROJECT_DIR=$PWD python3 .claude/hooks/lint_sql.py; echo $?
 ```
@@ -173,6 +191,65 @@ customers, products, categories, countries or channels. It puts ADR 0002 into pr
   with its dry-run size and sample output.
 
 Keep `SKILL.md` under 80 lines; details belong in `reference/`.
+
+---
+
+## MCP: BigQuery via MCP Toolbox
+
+[MCP Toolbox for Databases](https://mcp-toolbox.dev) (`googleapis/mcp-toolbox`, formerly
+`genai-toolbox`) runs as a local stdio MCP server, set up in `.mcp.json`:
+
+```bash
+make toolbox          # downloads toolbox v1.18.0 (darwin/arm64) into .tools/, SHA256-verified
+gcloud auth application-default login   # the toolbox uses Application Default Credentials
+claude mcp list       # bigquery: ... ✔ Connected
+```
+
+`mcp/bigquery-tools.yaml` is the toolbox's own prebuilt BigQuery config
+(`--prebuilt bigquery`) with these changes, because prebuilt mode has no setting for
+allowed datasets:
+
+| Setting | Value | Why |
+|---|---|---|
+| `project` / `location` | `intricate-ward-516615-q8` / `US` | CLAUDE.md |
+| `allowedDatasets` | `thelook_dev_{gold,semantic,silver,staging}`, `thelook_bronze` | The dbt dev target writes `thelook_dev_*` (dbt appends the custom schema); there is no plain `thelook_dev` dataset. Other datasets, including `bigquery-public-data`, are rejected. |
+| `writeMode` | `blocked` | `execute_sql` runs SELECT only |
+| `maximumBytesBilled` | 1 GB | Same budget as `profiles.yml` and `scripts/dry_run.py` |
+| tools | `execute_sql`, `list_dataset_ids`, `list_table_ids`, `get_dataset_info`, `get_table_info` | Read-only. The other four prebuilt tools are left out and denied in settings. |
+
+Checked by hand when this was set up: reading `thelook_dev_gold` works,
+`bigquery-public-data.thelook_ecommerce` is rejected (`access to dataset ... is not
+allowed`), and `CREATE TABLE` is rejected (`write mode is 'blocked'`).
+
+The `thelook-analytics` skill still rules what to query: MetricFlow for aggregates, gold
+marts for lookups. The MCP server is the read-only path for those gold lookups and for
+metadata. On another platform, download the matching binary from the toolbox releases
+page, check its checksum, and put it at `.tools/toolbox`.
+
+---
+
+## Evals (`evals/`)
+
+`make evals` runs the 20 golden questions in `evals/golden_questions.yaml` through headless
+Claude Code (`claude -p "/thelook-analytics <question>"` from the repo root, so the skill,
+settings, hooks and MCP server all apply) and writes `docs/eval-results.md`.
+
+- **Expected values** come from independent SQL on the gold marts (one row, column
+  `answer`), stored in the golden file. Recompute them after `make build`:
+  `uv run python evals/run_evals.py --compute-expected`. The metric-backed ones were
+  cross-checked against MetricFlow when they were written.
+- **Correctness:** numbers within 1% relative, text case-insensitive, IDs exact. Claude
+  answers through `--json-schema` structured output.
+- **Bytes processed:** the sum of `total_bytes_processed` over QUERY jobs in
+  `region-us.INFORMATION_SCHEMA.JOBS` created during the question's run. Questions run one
+  at a time, so don't run other BigQuery work during an eval.
+- **Runtime and cost:** wall-clock seconds per question, and Claude's reported cost.
+- Headless runs use `--permission-mode dontAsk` with an explicit tool allowlist (skill,
+  read-only file tools, `uv`, the read-only MCP tools) and deny Edit/Write/Web.
+- Raw results per run go to `evals/results/<timestamp>.json` (git-ignored).
+- A quick subset: `make evals LIMIT=5` (`--limit 5`: the first 5 questions in file order).
+  It still rewrites `docs/eval-results.md`, which then says "partial run".
+- One question: `uv run python evals/run_evals.py --only q07_top_country_q3_2026 --no-report`.
 
 ---
 

@@ -51,6 +51,8 @@ make test    # pytest (ingestion, scripts) + dbt test (schema + singular tests)
 make docs    # dbt docs generate + serve
 make semantic # dbt parse + mf validate-configs (MetricFlow, checked against BigQuery)
 make ingest  # fx-loader: Frankfurter FX rates → thelook_bronze.fx_rates_raw
+make toolbox # install pinned MCP Toolbox (BigQuery MCP server in .mcp.json, read-only)
+make evals   # golden-question evals of the copilot via `claude -p` → docs/eval-results.md
 ```
 
 ## Metrics & ad-hoc SQL

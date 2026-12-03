@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bigquery": {
+      "command": "./.tools/toolbox",
+      "args": ["--config", "mcp/bigquery-tools.yaml", "--stdio", "--disable-version-check"]
+    }
+  }
+}

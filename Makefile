@@ -1,4 +1,4 @@
-.PHONY: setup lint build test docs ingest semantic
+.PHONY: setup lint build test docs ingest semantic toolbox evals
 
 setup:
 	uv sync --all-groups
@@ -13,7 +13,7 @@ build:
 	cd dbt && uv run dbt build --profiles-dir .
 
 test:
-	uv run pytest ingestion scripts
+	uv run pytest ingestion scripts evals
 	cd dbt && uv run dbt test --profiles-dir .
 
 docs:
@@ -27,3 +27,26 @@ ingest:
 # Re-parse, then validate MetricFlow semantic models and metrics against BigQuery.
 semantic:
 	cd dbt && uv run dbt parse --profiles-dir . && uv run mf validate-configs
+
+# MCP Toolbox for Databases: the BigQuery MCP server in .mcp.json. Pinned, checksum-verified.
+TOOLBOX_VERSION := 1.18.0
+TOOLBOX_SHA256 := effe4c8c599f4c36171a05199f620ae6914f39e66f03b638f04355762c8d812c
+
+toolbox: .tools/toolbox
+
+.tools/toolbox:
+	@test "$$(uname -sm)" = "Darwin arm64" || { echo "Pinned checksum is darwin/arm64 only; see docs/claude-setup.md"; exit 1; }
+	mkdir -p .tools
+	curl -sSfL -o .tools/toolbox.download https://storage.googleapis.com/mcp-toolbox-for-databases/v$(TOOLBOX_VERSION)/darwin/arm64/toolbox
+	echo "$(TOOLBOX_SHA256)  .tools/toolbox.download" | shasum -a 256 -c -
+	chmod +x .tools/toolbox.download
+	mv .tools/toolbox.download .tools/toolbox
+
+# Golden-question evals of the analytics copilot (headless Claude Code + thelook-analytics
+# skill); writes docs/eval-results.md. `make evals LIMIT=5` runs only the first 5 questions.
+# After `make build`, recompute expected values first:
+# `uv run python evals/run_evals.py --compute-expected`.
+LIMIT ?=
+
+evals: toolbox
+	uv run python evals/run_evals.py $(if $(LIMIT),--limit $(LIMIT))
