@@ -107,7 +107,7 @@ joined as (
         cast(products.cost as numeric) as product_cost_usd,
         cast(products.retail_price as numeric) as retail_price_usd,
         date(orders.created_at) as order_date,
-        order_items.status in ('Cancelled', 'Returned') as is_cancelled_or_returned
+        coalesce(order_items.status in ('Cancelled', 'Returned'), false) as is_cancelled_or_returned
     from order_items
     inner join orders
         on order_items.order_id = orders.order_id

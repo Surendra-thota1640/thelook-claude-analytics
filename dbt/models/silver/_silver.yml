@@ -47,6 +47,7 @@ models:
       - name: item_status
         description: "Status of this order item."
         data_tests:
+          - not_null
           - accepted_values:
               arguments:
                 values: ["Processing", "Shipped", "Complete", "Cancelled", "Returned"]
@@ -79,7 +80,9 @@ models:
       - name: city
         description: "Customer city."
       - name: is_cancelled_or_returned
-        description: "True when the item status is Cancelled or Returned (excluded from net revenue)."
+        description: "True when the item status is Cancelled or Returned (excluded from net revenue). Never null."
+        data_tests:
+          - not_null
       - name: sale_price_usd
         description: "Item sale price in USD (source currency)."
       - name: product_cost_usd
