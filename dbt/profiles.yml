@@ -9,3 +9,16 @@ thelook_analytics:
       location: US
       maximum_bytes_billed: 1000000000
       threads: 4
+    # GitHub Actions PR builds (.github/workflows/ci.yml): one throwaway dataset per PR,
+    # e.g. ci_pr_42 (dbt adds the layer suffix: ci_pr_42_staging, ci_pr_42_gold, ...).
+    # Auth is the ADC that google-github-actions/auth sets up via Workload Identity
+    # Federation; no keys (docs/adr/0003-keyless-ci.md).
+    ci:
+      type: bigquery
+      method: oauth
+      project: intricate-ward-516615-q8
+      dataset: "{{ env_var('DBT_CI_DATASET', 'ci_local') }}"
+      location: US
+      maximum_bytes_billed: 1000000000
+      threads: 4
+      job_execution_timeout_seconds: 900
