@@ -2,30 +2,69 @@ version: 2
 
 models:
   - name: stg_orders
-    description: "Cleaned orders with renamed columns and type casts."
+    description: "One row per order. Typed passthrough of source orders."
     columns:
       - name: order_id
         description: "Primary key."
-        tests:
+        data_tests:
           - unique
           - not_null
       - name: user_id
         description: "FK to stg_users."
-        tests:
+        data_tests:
           - not_null
       - name: status
-        description: "Order status (e.g. Complete, Cancelled, Returned)."
+        description: "Order status (e.g. Processing, Shipped, Complete, Cancelled, Returned)."
+      - name: gender
+        description: "Gender of the ordering user, denormalized from source."
       - name: created_at
         description: "Timestamp when the order was placed."
+      - name: returned_at
+        description: "Timestamp when the order was returned; null if not returned."
+      - name: shipped_at
+        description: "Timestamp when the order shipped; null if not shipped."
+      - name: delivered_at
+        description: "Timestamp when the order was delivered; null if not delivered."
       - name: num_of_item
         description: "Number of items in the order."
 
+  - name: stg_order_items
+    description: "One row per order line item. Typed passthrough of source order_items."
+    columns:
+      - name: order_item_id
+        description: "Primary key (source: id)."
+        data_tests:
+          - unique
+          - not_null
+      - name: order_id
+        description: "FK to stg_orders."
+        data_tests:
+          - not_null
+      - name: user_id
+        description: "FK to stg_users."
+      - name: product_id
+        description: "FK to stg_products."
+      - name: inventory_item_id
+        description: "FK to the physical inventory item fulfilled."
+      - name: status
+        description: "Item-level fulfillment status."
+      - name: created_at
+        description: "Timestamp when the item was ordered."
+      - name: shipped_at
+        description: "Timestamp when the item shipped; null if not shipped."
+      - name: delivered_at
+        description: "Timestamp when the item was delivered; null if not delivered."
+      - name: returned_at
+        description: "Timestamp when the item was returned; null if not returned."
+      - name: sale_price
+        description: "Price the item sold for, in USD."
+
   - name: stg_users
-    description: "Cleaned user profiles."
+    description: "One row per registered user. Typed passthrough of source users."
     columns:
       - name: user_id
-        description: "Primary key."
-        tests:
+        description: "Primary key (source: id)."
+        data_tests:
           - unique
           - not_null
       - name: first_name
@@ -35,33 +74,101 @@ models:
       - name: email
         description: "User email address."
       - name: age
-        description: "User age at time of registration."
+        description: "User age."
       - name: gender
-        description: "User gender."
+        description: "User gender (M/F)."
+      - name: state
+        description: "State or province of the user's address."
+      - name: street_address
+        description: "Street address of the user."
+      - name: postal_code
+        description: "Postal code of the user's address."
+      - name: city
+        description: "City of the user's address."
       - name: country
-        description: "User country."
+        description: "Country of the user's address."
+      - name: latitude
+        description: "Latitude of the user's address."
+      - name: longitude
+        description: "Longitude of the user's address."
+      - name: traffic_source
+        description: "Acquisition channel through which the user signed up."
       - name: created_at
         description: "Timestamp when the account was created."
+      - name: user_geom
+        description: "Geographic point of the user's address."
 
-  - name: stg_order_items
-    description: "Cleaned line items linking orders to products."
+  - name: stg_products
+    description: "One row per product SKU. Typed passthrough of source products."
     columns:
-      - name: order_item_id
-        description: "Primary key."
-        tests:
+      - name: product_id
+        description: "Primary key (source: id)."
+        data_tests:
           - unique
           - not_null
-      - name: order_id
-        description: "FK to stg_orders."
-        tests:
+      - name: product_name
+        description: "Product name (source: name)."
+      - name: brand
+        description: "Product brand."
+      - name: category
+        description: "Product category (e.g. Jeans, Swim)."
+      - name: department
+        description: "Department the product belongs to (Men/Women)."
+      - name: sku
+        description: "Stock keeping unit code."
+      - name: cost
+        description: "Unit cost of the product to the retailer, in USD."
+      - name: retail_price
+        description: "List retail price, in USD."
+      - name: distribution_center_id
+        description: "FK to stg_distribution_centers."
+
+  - name: stg_events
+    description: "One row per website clickstream event. Typed passthrough of source events."
+    columns:
+      - name: event_id
+        description: "Primary key (source: id)."
+        data_tests:
+          - unique
           - not_null
       - name: user_id
-        description: "FK to stg_users."
-      - name: product_id
-        description: "FK to stg_products."
-      - name: status
-        description: "Item-level fulfillment status."
-      - name: sale_price
-        description: "Actual selling price (USD)."
+        description: "FK to stg_users; null for anonymous sessions."
+      - name: session_id
+        description: "Identifier of the browsing session."
+      - name: sequence_number
+        description: "Order of the event within its session."
+      - name: event_type
+        description: "Type of event (e.g. home, product, cart, purchase)."
+      - name: uri
+        description: "Page path requested."
+      - name: browser
+        description: "Browser used by the client."
+      - name: traffic_source
+        description: "Traffic source of the session (e.g. Email, Adwords, Organic)."
+      - name: ip_address
+        description: "IP address of the client."
+      - name: city
+        description: "City derived from the client location."
+      - name: state
+        description: "State derived from the client location."
+      - name: postal_code
+        description: "Postal code derived from the client location."
       - name: created_at
-        description: "Timestamp when the item was ordered."
+        description: "Timestamp when the event occurred."
+
+  - name: stg_distribution_centers
+    description: "One row per fulfillment center. Typed passthrough of source distribution_centers."
+    columns:
+      - name: distribution_center_id
+        description: "Primary key (source: id)."
+        data_tests:
+          - unique
+          - not_null
+      - name: distribution_center_name
+        description: "Distribution center name (source: name)."
+      - name: latitude
+        description: "Latitude of the distribution center."
+      - name: longitude
+        description: "Longitude of the distribution center."
+      - name: distribution_center_geom
+        description: "Geographic point of the distribution center."
