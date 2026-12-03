@@ -1,4 +1,4 @@
-.PHONY: setup lint build test docs ingest
+.PHONY: setup lint build test docs ingest semantic
 
 setup:
 	uv sync --all-groups
@@ -13,7 +13,7 @@ build:
 	cd dbt && uv run dbt build --profiles-dir .
 
 test:
-	uv run pytest ingestion
+	uv run pytest ingestion scripts
 	cd dbt && uv run dbt test --profiles-dir .
 
 docs:
@@ -23,3 +23,7 @@ docs:
 # project run `cd dbt && uv run dbt run -s stg_orders --profiles-dir .` once first.
 ingest:
 	uv run fx-loader
+
+# Re-parse, then validate MetricFlow semantic models and metrics against BigQuery.
+semantic:
+	cd dbt && uv run dbt parse --profiles-dir . && uv run mf validate-configs

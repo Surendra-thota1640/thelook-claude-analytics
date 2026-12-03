@@ -1,0 +1,199 @@
+version: 2
+
+# MetricFlow semantic layer over the gold marts. Metric definitions live here, not in BI
+# tools or LLM prompts — see docs/adr/0002-semantic-layer.md.
+#
+# Entities join semantic models: order_items -> orders (order_id), order_items -> customers
+# (customer). The order entity is named order_id because ORDER is reserved in BigQuery. MetricFlow only joins many-to-one, so customer metrics cannot be split by
+# product category (that would fan out).
+
+models:
+  - name: metricflow_time_spine
+    description: "One row per day from 2018-01-01 to 2030-12-31. Time spine for MetricFlow."
+    time_spine:
+      standard_granularity_column: date_day
+    columns:
+      - name: date_day
+        description: "Calendar date."
+        granularity: day
+        data_tests:
+          - unique
+          - not_null
+
+semantic_models:
+  - name: order_items
+    description: >
+      Order items from fct_order_items (grain: one row per item). Source of the revenue and
+      order-count metrics, so they can be sliced by product category as well as by country,
+      order date and customer attributes.
+    model: ref('fct_order_items')
+    defaults:
+      agg_time_dimension: order_date
+    entities:
+      - name: order_item
+        type: primary
+        expr: order_item_id
+      - name: order_id
+        type: foreign
+      - name: customer
+        type: foreign
+        expr: customer_id
+    dimensions:
+      - name: order_date
+        type: time
+        description: "UTC date the order was placed."
+        type_params:
+          time_granularity: day
+      - name: country
+        type: categorical
+        description: "Customer country at order time."
+      - name: category
+        type: categorical
+        description: "Product category."
+      - name: department
+        type: categorical
+        description: "Product department (Men/Women)."
+      - name: is_cancelled_or_returned
+        type: categorical
+        description: "True when the item was cancelled or returned."
+    measures:
+      - name: revenue_sek
+        description: "Net revenue in SEK (cancelled/returned items contribute 0)."
+        agg: sum
+        expr: net_sale_price_sek
+      - name: order_count
+        description: "Distinct orders, any status."
+        agg: count_distinct
+        expr: order_id
+      - name: net_order_count
+        description: "Distinct orders with at least one item that was not cancelled or returned."
+        agg: count_distinct
+        expr: case when not is_cancelled_or_returned then order_id end
+
+  - name: orders
+    description: >
+      Orders from fct_orders (grain: one row per order). Provides order-level dimensions,
+      such as status, to metrics measured on order_items.
+    model: ref('fct_orders')
+    defaults:
+      agg_time_dimension: order_date
+    entities:
+      - name: order_id
+        type: primary
+      - name: customer
+        type: foreign
+        expr: customer_id
+    dimensions:
+      - name: order_date
+        type: time
+        description: "UTC date the order was placed."
+        type_params:
+          time_granularity: day
+      - name: order_status
+        type: categorical
+        description: "Order status (Processing, Shipped, Complete, Cancelled, Returned)."
+    measures:
+      - name: order_gross_revenue_sek
+        description: "Gross order revenue in SEK, all items regardless of status."
+        agg: sum
+        expr: gross_revenue_sek
+
+  - name: customers
+    description: >
+      Customers from dim_customers (grain: one row per registered user). Customer metrics
+      are dated by first_order_date, so "new customers in March" means customers whose first
+      order was in March.
+    model: ref('dim_customers')
+    defaults:
+      agg_time_dimension: first_order_date
+    entities:
+      - name: customer
+        type: primary
+        expr: customer_id
+    dimensions:
+      - name: first_order_date
+        type: time
+        description: "Date of the customer's first order; the time axis for customer metrics."
+        type_params:
+          time_granularity: day
+      - name: signed_up_at
+        type: time
+        description: "Timestamp the account was created."
+        type_params:
+          time_granularity: day
+      - name: country
+        type: categorical
+        description: "Customer country."
+      - name: traffic_source
+        type: categorical
+        description: "Acquisition channel the customer signed up through."
+        expr: acquisition_source
+    measures:
+      - name: new_customer_count
+        description: "Customers who have placed at least one order, dated by their first order."
+        agg: sum
+        expr: case when has_ordered then 1 else 0 end
+      - name: repeat_customer_count
+        description: "Customers with two or more lifetime orders, dated by their first order."
+        agg: sum
+        expr: case when lifetime_orders >= 2 then 1 else 0 end
+
+metrics:
+  - name: revenue_sek
+    label: "Revenue (SEK)"
+    description: >
+      Net revenue in SEK: item sale prices excluding cancelled and returned items, converted
+      at the latest ECB rate on or before each order date.
+    type: simple
+    type_params:
+      measure: revenue_sek
+
+  - name: orders
+    label: "Orders"
+    description: "Number of distinct orders placed, any status."
+    type: simple
+    type_params:
+      measure: order_count
+
+  - name: net_orders
+    label: "Net orders"
+    description: >
+      Distinct orders with at least one item not cancelled or returned. Denominator of
+      avg_order_value_sek.
+    type: simple
+    type_params:
+      measure: net_order_count
+
+  - name: new_customers
+    label: "New customers"
+    description: "Customers placing their first order in the period (dated by first_order_date)."
+    type: simple
+    type_params:
+      measure: new_customer_count
+
+  - name: avg_order_value_sek
+    label: "Average order value (SEK)"
+    description: >
+      revenue_sek / net_orders. Fully cancelled or returned orders are excluded from the
+      denominator so they do not dilute the average.
+    type: ratio
+    type_params:
+      numerator: revenue_sek
+      denominator: net_orders
+
+  - name: repeat_purchase_rate
+    label: "Repeat purchase rate"
+    description: >
+      Share of new customers (by first-order date) who have placed two or more orders to
+      date. Recent cohorts read lower because they have had less time to reorder.
+    type: ratio
+    type_params:
+      numerator: repeat_customers
+      denominator: new_customers
+
+  - name: repeat_customers
+    label: "Repeat customers"
+    description: "Customers with two or more lifetime orders, dated by their first order."
+    type: simple
+    type_params:
+      measure: repeat_customer_count
