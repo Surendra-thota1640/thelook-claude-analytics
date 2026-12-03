@@ -381,3 +381,138 @@ models:
       - name: distribution_center_name
         description: "Distribution center name (city, state)."
         data_type: string
+
+  - name: fct_order_items
+    description: >
+      One row per order item, with the order's date and customer country and the product's
+      category. Lets revenue and order counts be sliced by category exactly (fct_orders cannot,
+      since an order can span categories). Amounts are unrounded so they sum to fct_orders.
+      Clustered by country, category. Backs the order_items semantic model.
+    constraints:
+      - type: primary_key
+        columns: [order_item_id]
+        warn_unenforced: false
+    columns:
+      - name: order_item_id
+        description: "Primary key: unique identifier of the order item."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - unique
+      - name: order_id
+        description: "Parent order. FK to fct_orders."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: customer_id
+        description: "Customer who placed the order. FK to dim_customers."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
+      - name: product_id
+        description: "Product sold. FK to dim_products."
+        data_type: int64
+        constraints:
+          - type: not_null
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+      - name: order_status
+        description: "Status of the parent order."
+        data_type: string
+        constraints:
+          - type: not_null
+      - name: item_status
+        description: "Item status: Processing, Shipped, Complete, Cancelled or Returned."
+        data_type: string
+        constraints:
+          - type: not_null
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Processing", "Shipped", "Complete", "Cancelled", "Returned"]
+      - name: order_created_at
+        description: "Timestamp (UTC) the parent order was placed."
+        data_type: timestamp
+        constraints:
+          - type: not_null
+      - name: order_date
+        description: "UTC date the parent order was placed; the date used to pick FX rates."
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: country
+        description: "Customer country (English name). Cluster key."
+        data_type: string
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: *countries
+              config:
+                severity: warn
+      - name: category
+        description: "Product category. Cluster key."
+        data_type: string
+        constraints:
+          - type: not_null
+      - name: department
+        description: "Product department: Men or Women."
+        data_type: string
+        constraints:
+          - type: not_null
+      - name: brand
+        description: "Product brand; can be null in source."
+        data_type: string
+      - name: is_cancelled_or_returned
+        description: "True when the item was cancelled or returned (excluded from net amounts)."
+        data_type: bool
+        constraints:
+          - type: not_null
+      - name: sale_price_usd
+        description: "Item sale price in USD (source currency)."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null
+      - name: sale_price_eur
+        description: "Sale price in EUR at the as-of FX rate for order_date."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null
+      - name: sale_price_sek
+        description: "Sale price in SEK at the as-of FX rate for order_date."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null
+      - name: fx_rate_date
+        description: "Date of the ECB reference rates used for conversion."
+        data_type: date
+        constraints:
+          - type: not_null
+      - name: net_sale_price_usd
+        description: "sale_price_usd, or 0 when the item was cancelled or returned."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null
+      - name: net_sale_price_eur
+        description: "sale_price_eur, or 0 when the item was cancelled or returned."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null
+      - name: net_sale_price_sek
+        description: "sale_price_sek, or 0 when the item was cancelled or returned. Backs the revenue_sek metric."
+        data_type: numeric(38, 9)
+        constraints:
+          - type: not_null

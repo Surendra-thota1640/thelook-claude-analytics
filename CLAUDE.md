@@ -20,6 +20,7 @@ dbt/models/
   staging/      stg_* — views; thin wrappers over sources; one-to-one with raw tables
   silver/       int_* — tables; joins and reshaping; never exposed to BI tools (see docs/adr/0001)
   gold/         fct_*, dim_* — tables; final grain facts and conformed dimensions
+  semantic/     MetricFlow semantic models + metrics (and metricflow_time_spine); see docs/adr/0002
 dbt/tests/      singular SQL tests
 dbt/macros/     reusable Jinja macros
 ingestion/      uv workspace packages that land raw data in thelook_bronze (e.g. fx_loader → `make ingest`)
@@ -46,7 +47,15 @@ Cluster gold tables with `cluster_by` (country/category where the grain has them
 ```bash
 make lint    # ruff check + sqlfluff lint dbt/models
 make build   # dbt build: run + test all models (dev target → thelook_dev)
-make test    # pytest (ingestion) + dbt test (schema + singular tests)
+make test    # pytest (ingestion, scripts) + dbt test (schema + singular tests)
 make docs    # dbt docs generate + serve
+make semantic # dbt parse + mf validate-configs (MetricFlow, checked against BigQuery)
 make ingest  # fx-loader: Frankfurter FX rates → thelook_bronze.fx_rates_raw
 ```
+
+## Metrics & ad-hoc SQL
+- Metrics are defined **only** in `dbt/models/semantic/_semantic.yml`; query them with
+  `cd dbt && uv run mf query --metrics revenue_sek --group-by metric_time__month,order_item__category`.
+  Never re-derive metric logic in SQL or prompts (ADR 0002).
+- Before running ad-hoc or generated SQL, dry-run it: `uv run python scripts/dry_run.py <file.sql|->`
+  (fails if > 1 GB; pipe `mf query ... --explain` into it with `-`).

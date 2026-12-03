@@ -25,3 +25,6 @@ models:
       +schema: gold
       +contract:
         enforced: true
+    semantic:
+      +materialized: table
+      +schema: semantic
