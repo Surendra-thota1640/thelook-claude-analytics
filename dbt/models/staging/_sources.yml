@@ -1,0 +1,22 @@
+version: 2
+
+sources:
+  - name: thelook_ecommerce
+    database: bigquery-public-data
+    schema: thelook_ecommerce
+    description: "TheLook ecommerce public dataset (US multi-region)."
+    tables:
+      - name: orders
+        description: "One row per order."
+      - name: order_items
+        description: "One row per item within an order."
+      - name: users
+        description: "One row per registered user."
+      - name: products
+        description: "One row per product SKU."
+      - name: inventory_items
+        description: "One row per physical inventory item."
+      - name: events
+        description: "Raw clickstream events."
+      - name: distribution_centers
+        description: "Fulfillment center locations."

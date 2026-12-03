@@ -1,0 +1,67 @@
+version: 2
+
+models:
+  - name: stg_orders
+    description: "Cleaned orders with renamed columns and type casts."
+    columns:
+      - name: order_id
+        description: "Primary key."
+        tests:
+          - unique
+          - not_null
+      - name: user_id
+        description: "FK to stg_users."
+        tests:
+          - not_null
+      - name: status
+        description: "Order status (e.g. Complete, Cancelled, Returned)."
+      - name: created_at
+        description: "Timestamp when the order was placed."
+      - name: num_of_item
+        description: "Number of items in the order."
+
+  - name: stg_users
+    description: "Cleaned user profiles."
+    columns:
+      - name: user_id
+        description: "Primary key."
+        tests:
+          - unique
+          - not_null
+      - name: first_name
+        description: "User first name."
+      - name: last_name
+        description: "User last name."
+      - name: email
+        description: "User email address."
+      - name: age
+        description: "User age at time of registration."
+      - name: gender
+        description: "User gender."
+      - name: country
+        description: "User country."
+      - name: created_at
+        description: "Timestamp when the account was created."
+
+  - name: stg_order_items
+    description: "Cleaned line items linking orders to products."
+    columns:
+      - name: order_item_id
+        description: "Primary key."
+        tests:
+          - unique
+          - not_null
+      - name: order_id
+        description: "FK to stg_orders."
+        tests:
+          - not_null
+      - name: user_id
+        description: "FK to stg_users."
+      - name: product_id
+        description: "FK to stg_products."
+      - name: status
+        description: "Item-level fulfillment status."
+      - name: sale_price
+        description: "Actual selling price (USD)."
+      - name: created_at
+        description: "Timestamp when the item was ordered."

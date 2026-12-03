@@ -1,0 +1,11 @@
+thelook_analytics:
+  target: dev
+  outputs:
+    dev:
+      type: bigquery
+      method: oauth
+      project: intricate-ward-516615-q8
+      dataset: thelook_dev
+      location: US
+      maximum_bytes_billed: 1000000000
+      threads: 4
