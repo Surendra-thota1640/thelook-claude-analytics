@@ -1,4 +1,4 @@
-# Golden questions for the thelook analytics copilot (Claude Code + thelook-analytics skill).
+# Golden questions for the thelook AI analyst (Claude Code + thelook-analytics skill).
 #
 # Each question has:
 #   id, question  the prompt sent to `claude -p` (fixed periods, so answers don't drift)
@@ -6,7 +6,7 @@
 #   unit          what the number means; also told to Claude so it answers in that unit
 #   sql           independent SQL that computes the verified answer: one row, one column
 #                 named `answer`. It reads the gold marts directly, so it is a check on the
-#                 semantic layer as well as on the copilot. Not a governed metric (ADR 0002).
+#                 semantic layer as well as on the AI analyst. Not a governed metric (ADR 0002).
 #   expected      written by `uv run python evals/run_evals.py --compute-expected`.
 #                 Recompute after `make build`: dbt rebuilds the marts from a source that
 #                 changes daily, so recent periods can change.
