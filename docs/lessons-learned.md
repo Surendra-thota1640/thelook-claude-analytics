@@ -8,7 +8,7 @@ BigQuery with Claude Code as the main pair programmer.
 **1. Put the rules in files, not in prompts.**
 `CLAUDE.md` (sandbox: no DML, no partitioning; always dry-run), ADR 0002 (metrics only in
 MetricFlow) and the `thelook-analytics` skill set the defaults, so I didn't have to repeat
-them in every request. When asked about a revenue drop that never happened, the copilot
+them in every request. When asked about a revenue drop that never happened, the AI analyst
 ran the governed metric and said there was no drop, instead of inventing one.
 
 **2. Layer the guardrails, because any single layer leaks.**
@@ -38,7 +38,7 @@ The useful catches came from checking the real system:
 **6. Answer evals with independent SQL, then cross-check it.**
 Each golden question's expected value comes from hand-written gold-mart SQL, *not* from
 MetricFlow. The 12 metric-backed values matched MetricFlow exactly, so the eval tests the
-copilot and the semantic layer at the same time.
+AI analyst and the semantic layer at the same time.
 
 ## What went wrong
 

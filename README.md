@@ -23,7 +23,7 @@ flowchart LR
         sem["semantic<br/>MetricFlow metrics"]
     end
 
-    subgraph copilot["Claude Code analytics copilot"]
+    subgraph copilot["Claude Code AI analyst"]
         skill["thelook-analytics skill<br/>+ CLAUDE.md rules"]
         mcp["MCP Toolbox<br/>read-only, allowed datasets"]
         evals["golden-question evals<br/>claude -p"]

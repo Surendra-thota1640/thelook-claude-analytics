@@ -66,7 +66,7 @@ step deletes them with `scripts/drop_ci_datasets.py`, which matches only that PR
   access to sources. A later change can grant it per dataset and give PR builds a
   narrower role.
 - The nightly rebuild refreshes `thelook_dev_*` from a source that changes daily, so
-  recent-period values move. Copilot eval expected values must be recomputed after it
+  recent-period values move. AI analyst eval expected values must be recomputed after it
   (`evals/run_evals.py --compute-expected`).
 
 ## Alternatives considered

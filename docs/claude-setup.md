@@ -24,7 +24,7 @@ that `CLAUDE.md` describes.
       reference/{metrics,tables,query_patterns}.md
 .mcp.json                     project MCP servers: `bigquery` (MCP Toolbox for Databases)
 mcp/bigquery-tools.yaml       toolbox config: read-only tools, allowed datasets, 1 GB cap
-evals/                        golden questions + runner for the copilot (`make evals`)
+evals/                        golden questions + runner for the AI analyst (`make evals`)
 ```
 
 Requirements: `python3` on PATH (the hooks use only the standard library), and `make setup`
