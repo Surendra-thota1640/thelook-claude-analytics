@@ -63,5 +63,6 @@ make evals   # golden-question evals of the copilot via `claude -p` → docs/eva
 - Metrics are defined **only** in `dbt/models/semantic/_semantic.yml`; query them with
   `cd dbt && uv run mf query --metrics revenue_sek --group-by metric_time__month,order_item__category`.
   Never re-derive metric logic in SQL or prompts (ADR 0002).
+- Databricks Metric Views in `metric_views/` are **generated** from `_semantic.yml` (`make metric-views`); never edit them by hand.
 - Before running ad-hoc or generated SQL, dry-run it: `uv run python scripts/dry_run.py <file.sql|->`
   (fails if > 1 GB; pipe `mf query ... --explain` into it with `-`).

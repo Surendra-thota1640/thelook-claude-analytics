@@ -12,6 +12,14 @@
 
 targets: [parity, dbx]
 
+# Third source: the Metric Views generated from _semantic.yml (`make metric-views`),
+# queried with MEASURE() the way an AI/BI dashboard or Genie does. Each suite names the
+# view that holds its metrics.
+metric_views:
+  name: dbx_metric_views
+  catalog: workspace
+  schema: thelook_dev_metrics
+
 window:
   start: "2025-01-01"
   end: "2026-11-30"
@@ -25,6 +33,7 @@ tolerance:
 
 suites:
   - name: order_metrics
+    metric_view: mv_order_items
     metrics: [revenue_sek, orders, net_orders, avg_order_value_sek]
     slices:
       - [metric_time__month]
@@ -34,6 +43,7 @@ suites:
       - [metric_time__week]
 
   - name: customer_metrics
+    metric_view: mv_customers
     metrics: [new_customers, repeat_customers, repeat_purchase_rate]
     slices:
       - [metric_time__month]

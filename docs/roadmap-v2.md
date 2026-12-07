@@ -38,3 +38,13 @@ Follow-ups:
   `thelook_snapshot` on BigQuery and loads that copy into Databricks; the `parity` target
   reads it.
 - Name the gold primary-key constraints (Databricks warns about unnamed ones).
+
+Status: **M3 in progress**.
+
+- Done: Metric Views are generated from `_semantic.yml` (`make metric-views`,
+  `scripts/export_metric_views.py`) and deployed to `workspace.thelook_dev_metrics`. CI
+  fails if they are stale.
+- Done: `make parity` compares three sources (BigQuery `mf`, Databricks `mf`, and the
+  Databricks Metric Views queried with `MEASURE()` like a dashboard): **29/29 match, max
+  diff 0**.
+- Next: an AI/BI dashboard and a Genie space on the Metric Views.
