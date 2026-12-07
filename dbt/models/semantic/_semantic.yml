@@ -138,6 +138,10 @@ semantic_models:
         agg: sum
         expr: case when lifetime_orders >= 2 then 1 else 0 end
 
+
+# Every metric below is certified: `certified: true` means it is covered by a cross-warehouse
+# parity suite in scripts/parity.yml and `make parity` passes (ADR 0004). The runner
+# fails if a certified metric has no suite.
 metrics:
   - name: revenue_sek
     label: "Revenue (SEK)"
@@ -147,6 +151,10 @@ metrics:
     type: simple
     type_params:
       measure: revenue_sek
+    config:
+      meta:
+        certified: true
+        owner: analytics-engineering
 
   - name: orders
     label: "Orders"
@@ -154,6 +162,10 @@ metrics:
     type: simple
     type_params:
       measure: order_count
+    config:
+      meta:
+        certified: true
+        owner: analytics-engineering
 
   - name: net_orders
     label: "Net orders"
@@ -163,6 +175,10 @@ metrics:
     type: simple
     type_params:
       measure: net_order_count
+    config:
+      meta:
+        certified: true
+        owner: analytics-engineering
 
   - name: new_customers
     label: "New customers"
@@ -170,6 +186,10 @@ metrics:
     type: simple
     type_params:
       measure: new_customer_count
+    config:
+      meta:
+        certified: true
+        owner: analytics-engineering
 
   - name: avg_order_value_sek
     label: "Average order value (SEK)"
@@ -180,6 +200,10 @@ metrics:
     type_params:
       numerator: revenue_sek
       denominator: net_orders
+    config:
+      meta:
+        certified: true
+        owner: analytics-engineering
 
   - name: repeat_purchase_rate
     label: "Repeat purchase rate"
@@ -190,6 +214,10 @@ metrics:
     type_params:
       numerator: repeat_customers
       denominator: new_customers
+    config:
+      meta:
+        certified: true
+        owner: analytics-engineering
 
   - name: repeat_customers
     label: "Repeat customers"
@@ -197,3 +225,7 @@ metrics:
     type: simple
     type_params:
       measure: repeat_customer_count
+    config:
+      meta:
+        certified: true
+        owner: analytics-engineering

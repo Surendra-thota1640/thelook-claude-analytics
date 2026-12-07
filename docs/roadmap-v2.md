@@ -27,3 +27,12 @@ Status: **M1 done** (2026-12-07).
 - Snapshot `20261207T214751Z`: 7 tables mirrored, row counts equal to BigQuery.
 - First parity check: `revenue_sek`, `orders` and `avg_order_value_sek` by month,
   Aug–Oct 2026, are identical to the cent on BigQuery and Databricks.
+
+Status: **M2 done** (2026-12-07). `make parity`: **29/29 checks match** with max diff 0 across
+7 certified metrics and 8 slices (month, week, country, category, order status, traffic
+source); see [parity-results](parity-results.md). Weeks start on Monday on both warehouses.
+
+Follow-ups:
+- Pin BigQuery to the same snapshot for parity runs (BigQuery copy job; free). Today the
+  BigQuery side reads live data, so lifetime metrics drift after its next rebuild.
+- Name the gold primary-key constraints (Databricks warns about unnamed ones).
