@@ -28,7 +28,8 @@ Status: **M1 done** (2026-12-07).
 - First parity check: `revenue_sek`, `orders` and `avg_order_value_sek` by month,
   Aug–Oct 2026, are identical to the cent on BigQuery and Databricks.
 
-Status: **M2 done** (2026-12-07). `make parity`: **29/29 checks match** with max diff 0 across
+Status: **M2 done** (2026-12-07). `make parity` (BigQuery and Databricks both on snapshot
+`20261207T223517Z`): **29/29 checks match** with max diff 0 across
 7 certified metrics and 8 slices (month, week, country, category, order status, traffic
 source); see [parity-results](parity-results.md). Weeks start on Monday on both warehouses.
 
