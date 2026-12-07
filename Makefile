@@ -1,4 +1,4 @@
-.PHONY: setup lint build test docs ingest mirror semantic parity toolbox evals
+.PHONY: setup lint build test docs ingest mirror semantic parity metric-views metric-views-check toolbox evals
 
 # Warehouse for dbt and mf: dev (BigQuery, default) or dbx (Databricks). ADR 0004.
 #   make build DBT_TARGET=dbx
@@ -45,6 +45,17 @@ semantic:
 # docs/parity-results.md, fails on any difference. Build both targets first; needs .env.
 parity:
 	uv run python scripts/parity.py
+
+# Databricks Metric Views generated from _semantic.yml (ADR 0004): writes metric_views/*.sql
+# and deploys them to <catalog>.thelook_dev_metrics. Never edit the generated files.
+# metric-views-check fails if they are stale (also run in CI). Deploy needs .env loaded.
+metric-views:
+	cd dbt && DBT_TARGET=dev uv run dbt parse --profiles-dir . -q
+	uv run python scripts/export_metric_views.py --deploy
+
+metric-views-check:
+	cd dbt && DBT_TARGET=dev uv run dbt parse --profiles-dir . -q
+	uv run python scripts/export_metric_views.py --check
 
 # MCP Toolbox for Databases: the BigQuery MCP server in .mcp.json. Pinned, checksum-verified.
 TOOLBOX_VERSION := 1.18.0

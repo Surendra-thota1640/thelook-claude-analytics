@@ -122,3 +122,42 @@ def test_main_fails_when_certified_metric_has_no_suite(tmp_path: Path, monkeypat
     cfg_path = _setup(tmp_path, monkeypatch, manifest)
     argv = ["--config", str(cfg_path), "--report", str(tmp_path / "r.md"), "--work-dir", str(tmp_path / "w")]
     assert parity.main(argv, runner=lambda *a: None, parse=lambda t: None) == parity.EXIT_CONFIG
+
+
+def test_metric_view_sql_widens_window_to_whole_periods() -> None:
+    sql = parity.metric_view_sql(
+        "c.s.mv_order_items", ["revenue_sek", "orders"], ["metric_time__week", "order_item__country"], CFG["window"]
+    )
+    assert "MEASURE(`revenue_sek`) AS `revenue_sek`, MEASURE(`orders`) AS `orders`" in sql
+    assert "SELECT `metric_time__week`, `order_item__country`," in sql
+    assert "metric_time__day >= DATE_TRUNC('WEEK', DATE'2025-01-01')" in sql
+    assert "metric_time__day < DATE_TRUNC('WEEK', DATE'2025-03-31') + INTERVAL 7 DAY" in sql
+    assert "FROM c.s.mv_order_items" in sql and "GROUP BY ALL" in sql
+    month = parity.metric_view_sql("v", ["orders"], ["metric_time__month"], CFG["window"])
+    assert "+ INTERVAL 1 MONTH" in month
+
+
+def test_main_compares_metric_views_as_third_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest = {"metrics": {"m": {"name": "orders", "config": {"meta": {"certified": True}}}}}
+    cfg = {
+        **CFG,
+        "metric_views": {"name": "mv", "catalog": "c", "schema": "s"},
+        "suites": [{**CFG["suites"][0], "metric_view": "mv_order_items"}],
+    }
+    cfg_path = _setup(tmp_path, monkeypatch, manifest)
+    cfg_path.write_text(json.dumps(cfg))
+    views: list[str] = []
+
+    def runner(target, metrics, group_by, window, out):
+        _write_csv(out, [{"metric_time__month": "2025-01-01", "revenue_sek": "1.00", "orders": "5"}])
+
+    def view_runner(view, metrics, group_by, window, out):
+        views.append(view)
+        _write_csv(out, [{"metric_time__month": "2025-01-01T00:00:00.000Z", "revenue_sek": "1.00", "orders": "7"}])
+
+    report = tmp_path / "r.md"
+    argv = ["--config", str(cfg_path), "--report", str(report), "--work-dir", str(tmp_path / "w")]
+    assert parity.main(argv, runner=runner, parse=lambda t: None, view_runner=view_runner) == parity.EXIT_MISMATCH
+    assert views == ["c.s.mv_order_items"]
+    text = report.read_text()
+    assert "dev vs dbx vs mv" in text and "dev=5 mv=7" in text

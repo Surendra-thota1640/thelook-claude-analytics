@@ -55,6 +55,26 @@ make parity                        # certified metrics must match -> docs/parity
 The `parity` target is a BigQuery build pinned to the snapshot. `dev` (and the nightly
 build, CI and the evals) keep reading the live public dataset, unchanged.
 
+## Metric Views (BI and Genie)
+
+```bash
+make metric-views                  # generate metric_views/*.sql from _semantic.yml and deploy them
+```
+
+This creates `workspace.thelook_dev_metrics.mv_order_items` and `mv_customers`: the same
+certified metrics as `mf`, with MetricFlow's dimension names (`metric_time__month`,
+`order_item__category`, `customer__traffic_source`, …). Query them as a dashboard would:
+
+```sql
+SELECT metric_time__month, MEASURE(revenue_sek), MEASURE(avg_order_value_sek)
+FROM workspace.thelook_dev_metrics.mv_order_items
+GROUP BY ALL ORDER BY ALL
+```
+
+The files in `metric_views/` are generated output. To change a metric, edit `_semantic.yml`
+and rerun `make metric-views`; CI fails if they are stale. `make parity` checks the views
+against `mf` on both warehouses.
+
 ## What differs from BigQuery
 
 - **Re-parse when you switch warehouse.** `mf` reads `target/semantic_manifest.json`, which

@@ -59,6 +59,14 @@ jobs:
         working-directory: dbt
         run: uv run dbt deps
 
+      # Databricks Metric Views are generated from _semantic.yml and committed (ADR 0004).
+      # Fails if the semantic layer changed and `make metric-views` was not rerun.
+      - name: Metric views up to date
+        if: steps.auth.outcome == 'success'
+        run: |
+          (cd dbt && uv run dbt parse --target dev -q)
+          uv run python scripts/export_metric_views.py --check
+
       - name: sqlfluff
         if: steps.auth.outcome == 'success'
         run: uv run sqlfluff lint dbt/models
