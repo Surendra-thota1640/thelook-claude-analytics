@@ -1,6 +1,6 @@
 # ADR 0004: One semantic layer across BigQuery and Databricks
 
-- **Status:** Proposed (spike: `spike/databricks-portable`)
+- **Status:** Proposed (v2.0, milestone M1: `v2/m1-databricks-target`)
 - **Date:** 2026-12-07
 
 ## Context
