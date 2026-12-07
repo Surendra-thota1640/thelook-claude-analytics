@@ -1,4 +1,4 @@
-.PHONY: setup lint build test docs ingest mirror semantic parity metric-views metric-views-check toolbox evals
+.PHONY: setup lint build test docs ingest mirror semantic parity metric-views metric-views-check dashboard genie toolbox evals
 
 # Warehouse for dbt and mf: dev (BigQuery, default) or dbx (Databricks). ADR 0004.
 #   make build DBT_TARGET=dbx
@@ -56,6 +56,16 @@ metric-views:
 metric-views-check:
 	cd dbt && DBT_TARGET=dev uv run dbt parse --profiles-dir . -q
 	uv run python scripts/export_metric_views.py --check
+
+# BI on the certified metrics (Databricks, ADR 0004). Both only reference metrics by name.
+#   genie:     Genie space on the metric views (genie/thelook_certified_kpis.json)
+#   dashboard: AI/BI dashboard (dashboards/thelook_certified_kpis.lvdash.json), linked to Genie
+# First deploy prints an id to add to .env; later deploys update in place. Needs .env loaded.
+genie:
+	uv run python scripts/deploy_genie.py
+
+dashboard:
+	scripts/deploy_dashboard.sh
 
 # MCP Toolbox for Databases: the BigQuery MCP server in .mcp.json. Pinned, checksum-verified.
 TOOLBOX_VERSION := 1.18.0
