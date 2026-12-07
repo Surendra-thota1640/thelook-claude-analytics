@@ -1,4 +1,4 @@
-.PHONY: setup lint build test docs ingest mirror semantic toolbox evals
+.PHONY: setup lint build test docs ingest mirror semantic parity toolbox evals
 
 # Warehouse for dbt and mf: dev (BigQuery, default) or dbx (Databricks). ADR 0004.
 #   make build DBT_TARGET=dbx
@@ -39,6 +39,12 @@ mirror:
 # Re-parse, then validate MetricFlow semantic models and metrics against BigQuery.
 semantic:
 	cd dbt && uv run dbt parse --profiles-dir . && uv run mf validate-configs
+
+# Certified metrics must match across warehouses (scripts/parity.yml, ADR 0004). Runs every
+# suite through `mf query` on BigQuery (dry-run first) and Databricks, writes
+# docs/parity-results.md, fails on any difference beyond tolerance. Needs .env loaded.
+parity:
+	uv run python scripts/parity.py
 
 # MCP Toolbox for Databases: the BigQuery MCP server in .mcp.json. Pinned, checksum-verified.
 TOOLBOX_VERSION := 1.18.0
