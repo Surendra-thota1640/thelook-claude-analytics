@@ -8,7 +8,7 @@ kept identical to BigQuery: [ADR 0004](adr/0004-warehouse-agnostic.md).
 1. **Databricks CLI and login** (browser OAuth, so there is no token to store):
 
    ```bash
-   brew tap databricks/tap && brew install databricks
+   brew tap databricks/tap && brew trust databricks/tap && brew install databricks
    databricks auth login --host https://<your-workspace>.cloud.databricks.com --profile thelook
    databricks warehouses list --profile thelook   # note the id of the Serverless Starter Warehouse
    ```
