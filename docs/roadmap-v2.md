@@ -20,4 +20,10 @@ Rules for every milestone:
 | M4 | **AI analyst per warehouse**: skill takes `DBT_TARGET`, read-only Databricks SQL tool, per-warehouse cost guard | `make evals` 20/20 on both warehouses |
 | M5 | **Release v2.0.0**: README, results table, docs, tag | CI green, tag `v2.0.0` |
 
-Status: M1 in progress (BigQuery side verified; Databricks build waiting on workspace login).
+Status: **M1 done** (2026-12-07).
+
+- `make build`: 87/87 on both warehouses, contracts enforced.
+- `make semantic`: 0 errors on both.
+- Snapshot `20261207T214751Z`: 7 tables mirrored, row counts equal to BigQuery.
+- First parity check: `revenue_sek`, `orders` and `avg_order_value_sek` by month,
+  Aug–Oct 2026, are identical to the cent on BigQuery and Databricks.

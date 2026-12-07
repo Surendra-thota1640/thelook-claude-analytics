@@ -13,7 +13,7 @@ kept identical to BigQuery: [ADR 0004](adr/0004-warehouse-agnostic.md).
    databricks warehouses list --profile thelook   # note the id of the Serverless Starter Warehouse
    ```
 
-2. **Environment** (e.g. in your shell profile or a git-ignored `.envrc`):
+2. **Environment** in the git-ignored `.env`. Load it with `set -a; source .env; set +a`:
 
    ```bash
    export DATABRICKS_CONFIG_PROFILE=thelook
@@ -38,6 +38,11 @@ afterwards. It runs `CREATE SCHEMA/VOLUME IF NOT EXISTS`, so the first run creat
 `thelook_bronze` and its `landing` volume.
 
 ## What differs from BigQuery
+
+- **Re-parse when you switch warehouse.** `mf` reads `target/semantic_manifest.json`, which
+  holds the table names from the last `dbt parse`. After changing `DBT_TARGET`, run
+  `dbt parse` (or `make semantic`) before `mf query`. Otherwise `mf` queries the other
+  warehouse's tables and fails with "Access Denied".
 
 - The `dbx` target reads the mirrored snapshot. `dev` reads the live public dataset, so
   their numbers only match for dates both hold (the parity tests use a closed window).
