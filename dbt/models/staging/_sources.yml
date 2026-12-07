@@ -2,11 +2,14 @@ version: 2
 
 sources:
   - name: thelook_ecommerce
-    database: bigquery-public-data
-    schema: thelook_ecommerce
+    # BigQuery reads the public dataset; Databricks reads the snapshot that dbx-mirror
+    # landed in <catalog>.thelook_bronze (ADR 0004).
+    database: "{{ 'bigquery-public-data' if target.type == 'bigquery' else target.database }}"
+    schema: "{{ 'thelook_ecommerce' if target.type == 'bigquery' else 'thelook_bronze' }}"
     description: >
       TheLook fictitious ecommerce clothing retailer, published by Google as a BigQuery
-      public dataset (US multi-region). Data is synthetic and regenerated daily.
+      public dataset (US multi-region). Data is synthetic and regenerated daily. On
+      Databricks, a snapshot of it mirrored by `make mirror`.
     tables:
       - name: orders
         description: "One row per customer order."
@@ -167,7 +170,7 @@ sources:
             description: "Geographic point of the distribution center."
 
   - name: thelook_bronze
-    database: "{{ target.project }}"
+    database: "{{ target.database }}"
     schema: thelook_bronze
     description: >
       Raw data landed by in-repo ingestion jobs (see ingestion/). Tables are fully

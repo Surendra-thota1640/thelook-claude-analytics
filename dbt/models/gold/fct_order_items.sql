@@ -1,4 +1,4 @@
-{{ config(cluster_by=['country', 'category']) }}
+{{ config(cluster_by=['country', 'category'], liquid_clustered_by=['country', 'category']) }}
 
 -- Grain: one row per order item. Exists so revenue and order counts can be sliced by
 -- product category exactly (an order can span several categories, so fct_orders cannot).

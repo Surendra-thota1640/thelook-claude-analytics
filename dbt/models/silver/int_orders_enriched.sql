@@ -62,11 +62,13 @@ fx_daily as (
     from {{ ref('stg_fx_rates') }}
     where base_currency = 'EUR'
     group by rate_date
-    having usd_per_eur is not null and sek_per_eur is not null
+    having
+        max(if(quote_currency = 'USD', rate, null)) is not null
+        and max(if(quote_currency = 'SEK', rate, null)) is not null
 ),
 
 order_dates as (
-    select distinct date(created_at) as order_date
+    select distinct {{ utc_date('created_at') }} as order_date
     from orders
 ),
 
@@ -103,10 +105,10 @@ joined as (
         users.country,
         users.state,
         users.city,
-        cast(order_items.sale_price as numeric) as sale_price_usd,
-        cast(products.cost as numeric) as product_cost_usd,
-        cast(products.retail_price as numeric) as retail_price_usd,
-        date(orders.created_at) as order_date,
+        cast(order_items.sale_price as {{ decimal_type(38, 9) }}) as sale_price_usd,
+        cast(products.cost as {{ decimal_type(38, 9) }}) as product_cost_usd,
+        cast(products.retail_price as {{ decimal_type(38, 9) }}) as retail_price_usd,
+        {{ utc_date('orders.created_at') }} as order_date,
         coalesce(order_items.status in ('Cancelled', 'Returned'), false) as is_cancelled_or_returned
     from order_items
     inner join orders
@@ -145,8 +147,8 @@ select
     fx.fx_rate_date,
     fx.usd_per_eur,
     fx.sek_per_eur,
-    joined.sale_price_usd / fx.usd_per_eur as sale_price_eur,
-    joined.sale_price_usd / fx.usd_per_eur * fx.sek_per_eur as sale_price_sek
+    {{ fx_convert('joined.sale_price_usd', 'fx.usd_per_eur') }} as sale_price_eur,
+    {{ fx_convert('joined.sale_price_usd', 'fx.usd_per_eur', 'fx.sek_per_eur') }} as sale_price_sek
 from joined
 left join fx_for_order_date as fx
     on joined.order_date = fx.order_date

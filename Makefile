@@ -1,4 +1,9 @@
-.PHONY: setup lint build test docs ingest semantic toolbox evals
+.PHONY: setup lint build test docs ingest mirror semantic toolbox evals
+
+# Warehouse for dbt and mf: dev (BigQuery, default) or dbx (Databricks). ADR 0004.
+#   make build DBT_TARGET=dbx
+DBT_TARGET ?= dev
+export DBT_TARGET
 
 setup:
 	uv sync --all-groups
@@ -23,6 +28,13 @@ docs:
 # project run `cd dbt && uv run dbt run -s stg_orders --profiles-dir .` once first.
 ingest:
 	uv run fx-loader
+
+# Copy a snapshot of thelook + fx_rates_raw from BigQuery into Databricks bronze
+# (<catalog>.thelook_bronze). Free on the BigQuery side (tabledata.list). Needs
+# DATABRICKS_CONFIG_PROFILE and DATABRICKS_WAREHOUSE_ID; see docs/databricks.md.
+# Existing tables are kept unless you pass MIRROR_ARGS=--replace.
+mirror:
+	uv run dbx-mirror $(MIRROR_ARGS)
 
 # Re-parse, then validate MetricFlow semantic models and metrics against BigQuery.
 semantic:

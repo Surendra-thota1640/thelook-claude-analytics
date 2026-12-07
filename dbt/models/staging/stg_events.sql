@@ -17,10 +17,10 @@ with source as (
 )
 
 select
-    cast(id as int64) as event_id,
-    cast(user_id as int64) as user_id,
+    cast(id as bigint) as event_id,
+    cast(user_id as bigint) as user_id,
     cast(session_id as string) as session_id,
-    cast(sequence_number as int64) as sequence_number,
+    cast(sequence_number as bigint) as sequence_number,
     cast(event_type as string) as event_type,
     cast(uri as string) as uri,
     cast(browser as string) as browser,

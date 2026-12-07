@@ -1,4 +1,4 @@
-{{ config(cluster_by=['country', 'category']) }}
+{{ config(cluster_by=['country', 'category'], liquid_clustered_by=['country', 'category']) }}
 
 -- Grain: one row per order date x customer country x product category.
 
@@ -23,16 +23,24 @@ select
     category,
     count(distinct order_id) as order_count,
     count(*) as items_ordered,
-    countif(not is_cancelled_or_returned) as net_items_sold,
-    countif(item_status = 'Cancelled') as items_cancelled,
-    countif(item_status = 'Returned') as items_returned,
-    round(sum(sale_price_usd), 2) as gross_revenue_usd,
-    round(coalesce(sum(if(is_cancelled_or_returned, null, sale_price_usd)), 0), 2) as net_revenue_usd,
-    round(coalesce(sum(if(is_cancelled_or_returned, null, sale_price_eur)), 0), 2) as net_revenue_eur,
-    round(coalesce(sum(if(is_cancelled_or_returned, null, sale_price_sek)), 0), 2) as net_revenue_sek,
-    round(coalesce(sum(if(is_cancelled_or_returned, null, product_cost_usd)), 0), 2) as net_cost_usd,
-    round(
+    sum(case when not is_cancelled_or_returned then 1 else 0 end) as net_items_sold,
+    sum(case when item_status = 'Cancelled' then 1 else 0 end) as items_cancelled,
+    sum(case when item_status = 'Returned' then 1 else 0 end) as items_returned,
+    cast(round(sum(sale_price_usd), 2) as {{ decimal_type(29, 2) }}) as gross_revenue_usd,
+    cast(
+        round(coalesce(sum(if(is_cancelled_or_returned, null, sale_price_usd)), 0), 2) as {{ decimal_type(29, 2) }}
+    ) as net_revenue_usd,
+    cast(
+        round(coalesce(sum(if(is_cancelled_or_returned, null, sale_price_eur)), 0), 2) as {{ decimal_type(29, 2) }}
+    ) as net_revenue_eur,
+    cast(
+        round(coalesce(sum(if(is_cancelled_or_returned, null, sale_price_sek)), 0), 2) as {{ decimal_type(29, 2) }}
+    ) as net_revenue_sek,
+    cast(
+        round(coalesce(sum(if(is_cancelled_or_returned, null, product_cost_usd)), 0), 2) as {{ decimal_type(29, 2) }}
+    ) as net_cost_usd,
+    cast(round(
         coalesce(sum(if(is_cancelled_or_returned, null, sale_price_usd - product_cost_usd)), 0), 2
-    ) as net_gross_margin_usd
+    ) as {{ decimal_type(29, 2) }}) as net_gross_margin_usd
 from items
 group by order_date, country, category

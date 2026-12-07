@@ -1,5 +1,6 @@
 thelook_analytics:
-  target: dev
+  # DBT_TARGET=dbx switches dbt and `mf` to Databricks (ADR 0004).
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
   outputs:
     dev:
       type: bigquery
@@ -22,3 +23,14 @@ thelook_analytics:
       maximum_bytes_billed: 1000000000
       threads: 4
       job_execution_timeout_seconds: 900
+    # Databricks Free Edition (ADR 0004). Same model code and metrics, other warehouse.
+    # Needs DATABRICKS_HOST and DATABRICKS_HTTP_PATH (the SQL warehouse's HTTP path);
+    # auth is browser OAuth (U2M), so there is no token to store. See docs/databricks.md.
+    dbx:
+      type: databricks
+      catalog: "{{ env_var('DBX_CATALOG', 'workspace') }}"
+      schema: thelook_dev
+      host: "{{ env_var('DATABRICKS_HOST', '') }}"
+      http_path: "{{ env_var('DATABRICKS_HTTP_PATH', '') }}"
+      auth_type: oauth
+      threads: 4

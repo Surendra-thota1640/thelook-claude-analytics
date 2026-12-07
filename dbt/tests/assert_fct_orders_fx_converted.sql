@@ -18,4 +18,4 @@ where
     or net_revenue_sek is null
     or fx_rate_date is null
     or fx_rate_date > order_date
-    or date_diff(order_date, fx_rate_date, day) > 5
+    or {{ dbt.datediff('fx_rate_date', 'order_date', 'day') }} > 5
