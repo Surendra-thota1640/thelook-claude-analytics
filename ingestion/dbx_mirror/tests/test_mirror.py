@@ -42,3 +42,29 @@ def test_ctas_lists_columns_and_only_replaces_when_asked() -> None:
     assert "*" not in sql
     assert "'thelook.snapshot' = 'S1'" in sql
     assert ctas_sql("c", "s", "t", ["a"], "/p", "S", replace=True).startswith("CREATE OR REPLACE TABLE")
+
+
+def test_snapshot_bigquery_copies_labels_and_guards_overwrite() -> None:
+    from unittest.mock import MagicMock
+
+    from dbx_mirror.mirror import snapshot_bigquery
+    from google.cloud import bigquery
+
+    client = MagicMock()
+    client.get_table.return_value = MagicMock(labels={"team": "x"}, num_rows=10)
+    copies = plan("proj", "bronze", ["orders", "fx_rates_raw"])
+    pinned = snapshot_bigquery(
+        client, copies, project="proj", dataset="snap", snapshot="20261207T101500Z", replace=False
+    )
+
+    assert [c.bq_table for c in pinned] == ["proj.snap.orders", "proj.snap.fx_rates_raw"]
+    assert [c.target_name for c in pinned] == ["orders", "fx_rates_raw"]
+    src, dest = client.copy_table.call_args_list[0].args
+    assert (src, dest) == ("bigquery-public-data.thelook_ecommerce.orders", "proj.snap.orders")
+    config = client.copy_table.call_args_list[0].kwargs["job_config"]
+    assert config.write_disposition == bigquery.WriteDisposition.WRITE_EMPTY
+    assert client.get_table.return_value.labels == {"team": "x", "thelook_snapshot": "20261207t101500z"}
+
+    snapshot_bigquery(client, copies[:1], project="proj", dataset="snap", snapshot="S", replace=True)
+    config = client.copy_table.call_args_list[-1].kwargs["job_config"]
+    assert config.write_disposition == bigquery.WriteDisposition.WRITE_TRUNCATE

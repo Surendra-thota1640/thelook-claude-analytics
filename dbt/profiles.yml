@@ -23,6 +23,16 @@ thelook_analytics:
       maximum_bytes_billed: 1000000000
       threads: 4
       job_execution_timeout_seconds: 900
+    # BigQuery pinned to the thelook_snapshot dataset, for `make parity` (ADR 0004).
+    # Same models; sources read the snapshot instead of the live public dataset.
+    parity:
+      type: bigquery
+      method: oauth
+      project: intricate-ward-516615-q8
+      dataset: thelook_parity
+      location: US
+      maximum_bytes_billed: 1000000000
+      threads: 4
     # Databricks Free Edition (ADR 0004). Same model code and metrics, other warehouse.
     # Needs DATABRICKS_HOST and DATABRICKS_HTTP_PATH (the SQL warehouse's HTTP path);
     # auth is browser OAuth (U2M), so there is no token to store. See docs/databricks.md.

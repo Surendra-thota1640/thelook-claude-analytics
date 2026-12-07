@@ -4,13 +4,13 @@
 # compares the results row by row. A metric with `certified: true` in _semantic.yml must
 # appear in a suite, or the run fails: certified means "checked", not just "declared".
 #
-# The window must be closed, and its end must be at least one full week before the
-# Databricks snapshot (the thelook.snapshot table property): MetricFlow widens the last
-# weekly bucket to the whole week, and the BigQuery side reads the live dataset.
-# Lifetime metrics (repeat_customers) only match while BigQuery was built close to the
-# snapshot time; pinning BigQuery to the same snapshot is a roadmap follow-up.
+# Both targets read the same pinned snapshot (`make mirror`): `parity` is BigQuery on
+# thelook_snapshot, `dbx` is Databricks on thelook_bronze. Build both before running:
+#   make mirror && make build DBT_TARGET=parity && make build DBT_TARGET=dbx && make parity
+# The window must be closed, and its end at least one full week before the snapshot date:
+# MetricFlow widens the last weekly bucket to the whole week.
 
-targets: [dev, dbx]
+targets: [parity, dbx]
 
 window:
   start: "2025-01-01"

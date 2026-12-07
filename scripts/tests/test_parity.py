@@ -109,7 +109,7 @@ def test_main_end_to_end_with_fake_runner(tmp_path: Path, monkeypatch: pytest.Mo
     report = tmp_path / "report.md"
     argv = ["--config", str(cfg_path), "--report", str(report), "--work-dir", str(tmp_path / "w")]
     assert parity.main(argv, runner=runner, parse=parsed.append) == parity.EXIT_OK
-    assert parsed == ["dbx", "dev"]  # default target parsed last
+    assert parsed == ["dev", "dev", "dbx", "dev"]  # coverage, each target, back to the default
     assert "**2/2 checks match.**" in report.read_text()
 
     values["dbx"] = "6"

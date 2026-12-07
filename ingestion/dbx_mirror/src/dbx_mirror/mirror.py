@@ -1,11 +1,14 @@
-"""Copy BigQuery tables into Databricks bronze Delta tables, unchanged (ADR 0004).
+"""Pin one snapshot of thelook on both warehouses (ADR 0004).
 
-Each table goes BigQuery -> Arrow -> Parquet -> Unity Catalog volume -> CREATE TABLE AS
-read_files(...). Rows are read with tabledata.list (the REST API without the Storage Read
-API), which scans no bytes and is not billed, so the 1 GB sandbox budget is untouched.
+1. BigQuery: copy the source tables into a snapshot dataset (default thelook_snapshot)
+   with copy jobs. Copy jobs are free and scan no bytes. Each table is labelled with the
+   snapshot id.
+2. Databricks: read those snapshot tables with tabledata.list (also free), write Parquet,
+   upload it to a Unity Catalog volume, and CREATE TABLE AS read_files(...).
 
-Every run lands one snapshot, named by its UTC timestamp. Both warehouses must read the
-same snapshot for the parity tests to mean anything: thelook is regenerated daily.
+Both warehouses then hold byte-identical data. The thelook public dataset is regenerated
+daily, so parity is only meaningful against a pinned snapshot: the dbt `parity` target
+reads the BigQuery copy and `dbx` reads the Databricks copy.
 """
 
 from __future__ import annotations
@@ -55,6 +58,43 @@ def plan(bq_project: str, bq_bronze_dataset: str, tables: list[str] | None = Non
         else:
             raise ValueError(f"unknown table {name!r}; choose from {[*THELOOK_TABLES, FX_TABLE]}")
     return copies
+
+
+def snapshot_label(snapshot: str) -> str:
+    """BigQuery label values must be lowercase."""
+    return snapshot.lower()
+
+
+def snapshot_bigquery(
+    client: bigquery.Client,
+    copies: list[TableCopy],
+    *,
+    project: str,
+    dataset: str,
+    snapshot: str,
+    replace: bool,
+) -> list[TableCopy]:
+    """Copy each source table into project.dataset and label it. Returns the copies to read
+    for Databricks. Without replace, an existing non-empty table fails the copy (WRITE_EMPTY)."""
+    ds = bigquery.Dataset(f"{project}.{dataset}")
+    ds.location = "US"
+    ds.description = "Pinned thelook snapshot for cross-warehouse parity (written by dbx-mirror, ADR 0004)."
+    client.create_dataset(ds, exists_ok=True)
+    disposition = bigquery.WriteDisposition.WRITE_TRUNCATE if replace else bigquery.WriteDisposition.WRITE_EMPTY
+    pinned = []
+    for copy in copies:
+        dest = f"{project}.{dataset}.{copy.target_name}"
+        job = client.copy_table(
+            copy.bq_table, dest, job_config=bigquery.CopyJobConfig(write_disposition=disposition), location="US"
+        )
+        job.result()
+        table = client.get_table(dest)
+        table.labels = {**(table.labels or {}), "thelook_snapshot": snapshot_label(snapshot)}
+        table.description = f"Copy of {copy.bq_table}, snapshot {snapshot}."
+        client.update_table(table, ["labels", "description"])
+        logger.info("pinned %s -> %s (%s rows)", copy.bq_table, dest, table.num_rows)
+        pinned.append(TableCopy(dest, copy.target_name))
+    return pinned
 
 
 def quote_ident(name: str) -> str:

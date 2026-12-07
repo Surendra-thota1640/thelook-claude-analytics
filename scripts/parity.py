@@ -9,8 +9,8 @@ keys, and values within the metric's tolerance. Before anything runs, every metr
     uv run python scripts/parity.py --suite order_metrics
 
 BigQuery queries are dry-run first and refused over the 1 GB sandbox budget. `mf` reads
-the manifest of the last `dbt parse`, so the runner parses before each target and leaves
-the default target's manifest in place at the end.
+the manifest of the last `dbt parse`, so the runner parses before each target and parses
+the default target (dev) again at the end, so `mf` is left pointing at it.
 
 Exit codes: 0 all match, 1 mismatch, 2 configuration or coverage error.
 """
@@ -37,7 +37,8 @@ REPO = Path(__file__).resolve().parents[1]
 DBT_DIR = REPO / "dbt"
 CONFIG = REPO / "scripts" / "parity.yml"
 REPORT = REPO / "docs" / "parity-results.md"
-BIGQUERY_TARGETS = {"dev", "ci"}
+BIGQUERY_TARGETS = {"dev", "ci", "parity"}
+DEFAULT_TARGET = "dev"
 EXIT_OK, EXIT_MISMATCH, EXIT_CONFIG = 0, 1, 2
 MAX_EXAMPLES = 3
 
@@ -261,25 +262,27 @@ def main(argv: Sequence[str] | None = None, runner: Runner = run_mf, parse: Call
     targets: list[str] = cfg["targets"]
     suites = [s for s in cfg["suites"] if not args.suite or s["name"] in args.suite]
 
-    # Parse the default target last, so `mf` is left pointing at it.
-    order = [t for t in targets if t != "dev"] + [t for t in targets if t == "dev"]
-    certified: dict[str, str] = {}
+    # Coverage first: every certified metric needs a suite, or nothing runs.
+    parse(DEFAULT_TARGET)
+    certified = certified_metrics(json.loads((DBT_DIR / "target" / "manifest.json").read_text()))
+    missing = uncovered(list(certified), cfg)
+    if missing:
+        print(f"certified metrics without a parity suite: {missing}", file=sys.stderr)
+        return EXIT_CONFIG
+
     rows: dict[tuple[str, int], dict[str, list[Row]]] = {}
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    for target in order:
-        parse(target)
-        if not certified:
-            certified = certified_metrics(json.loads((DBT_DIR / "target" / "manifest.json").read_text()))
-            missing = uncovered(list(certified), cfg)
-            if missing:
-                print(f"certified metrics without a parity suite: {missing}", file=sys.stderr)
-                return EXIT_CONFIG
-        for suite in suites:
-            for i, group_by in enumerate(suite["slices"]):
-                out = args.work_dir / f"{suite['name']}_{i}_{target}.csv"
-                print(f"[{target}] {suite['name']}: {', '.join(group_by)}", file=sys.stderr)
-                runner(target, suite["metrics"], group_by, cfg["window"], out)
-                rows.setdefault((suite["name"], i), {})[target] = read_csv(out)
+    try:
+        for target in targets:
+            parse(target)
+            for suite in suites:
+                for i, group_by in enumerate(suite["slices"]):
+                    out = args.work_dir / f"{suite['name']}_{i}_{target}.csv"
+                    print(f"[{target}] {suite['name']}: {', '.join(group_by)}", file=sys.stderr)
+                    runner(target, suite["metrics"], group_by, cfg["window"], out)
+                    rows.setdefault((suite["name"], i), {})[target] = read_csv(out)
+    finally:
+        parse(DEFAULT_TARGET)  # always leave `mf` pointing at the default target
 
     results: list[Comparison] = []
     for suite in suites:

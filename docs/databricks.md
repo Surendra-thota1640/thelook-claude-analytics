@@ -26,16 +26,34 @@ kept identical to BigQuery: [ADR 0004](adr/0004-warehouse-agnostic.md).
 ## Load and build
 
 ```bash
-make mirror                        # BigQuery -> <catalog>.thelook_bronze (snapshot)
+make mirror                        # pin a snapshot: BigQuery thelook_snapshot + Databricks thelook_bronze
 make build DBT_TARGET=dbx          # dbt build on Databricks -> <catalog>.thelook_dev_*
 make semantic DBT_TARGET=dbx       # validate the metrics against Databricks
 cd dbt && DBT_TARGET=dbx uv run mf query --metrics revenue_sek --group-by metric_time__month --limit 12
 ```
 
-`make mirror` doesn't overwrite bronze tables that already exist. To take a new snapshot,
-run `make mirror MIRROR_ARGS=--replace`. That replaces the bronze tables, so rebuild
-afterwards. It runs `CREATE SCHEMA/VOLUME IF NOT EXISTS`, so the first run creates
-`thelook_bronze` and its `landing` volume.
+`make mirror` pins **one** snapshot on both warehouses:
+
+1. It copies the thelook tables and `fx_rates_raw` into the BigQuery dataset
+   `thelook_snapshot` with copy jobs. These are free and scan no bytes, and each table is
+   labelled `thelook_snapshot=<id>`.
+2. It loads that copy into `<catalog>.thelook_bronze` on Databricks.
+
+It doesn't overwrite tables that already exist. To take a new snapshot, run
+`make mirror MIRROR_ARGS=--replace`, which replaces the snapshot tables on both sides;
+rebuild afterwards. BigQuery sandbox tables expire after 60 days, so take a new snapshot
+at least that often.
+
+## Parity
+
+```bash
+make build DBT_TARGET=parity       # BigQuery on thelook_snapshot -> thelook_parity_*
+make build DBT_TARGET=dbx          # Databricks on the same snapshot
+make parity                        # certified metrics must match -> docs/parity-results.md
+```
+
+The `parity` target is a BigQuery build pinned to the snapshot. `dev` (and the nightly
+build, CI and the evals) keep reading the live public dataset, unchanged.
 
 ## What differs from BigQuery
 
@@ -44,6 +62,6 @@ afterwards. It runs `CREATE SCHEMA/VOLUME IF NOT EXISTS`, so the first run creat
   `dbt parse` (or `make semantic`) before `mf query`. Otherwise `mf` queries the other
   warehouse's tables and fails with "Access Denied".
 
-- The `dbx` target reads the mirrored snapshot. `dev` reads the live public dataset, so
-  their numbers only match for dates both hold (the parity tests use a closed window).
+- The `dbx` and `parity` targets read the pinned snapshot; `dev` reads the live public
+  dataset, so compare `parity` with `dbx`, never `dev` with `dbx`.
 - `scripts/dry_run.py` and the BigQuery MCP toolbox are BigQuery-only (ADR 0004).

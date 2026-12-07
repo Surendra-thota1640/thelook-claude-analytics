@@ -29,9 +29,9 @@ docs:
 ingest:
 	uv run fx-loader
 
-# Copy a snapshot of thelook + fx_rates_raw from BigQuery into Databricks bronze
-# (<catalog>.thelook_bronze). Free on the BigQuery side (tabledata.list). Needs
-# DATABRICKS_CONFIG_PROFILE and DATABRICKS_WAREHOUSE_ID; see docs/databricks.md.
+# Pin one snapshot of thelook + fx_rates_raw on both warehouses: BigQuery copy jobs into
+# thelook_snapshot, then that copy into Databricks <catalog>.thelook_bronze. Free on the
+# BigQuery side (copy jobs, tabledata.list). Needs .env loaded; see docs/databricks.md.
 # Existing tables are kept unless you pass MIRROR_ARGS=--replace.
 mirror:
 	uv run dbx-mirror $(MIRROR_ARGS)
@@ -40,9 +40,9 @@ mirror:
 semantic:
 	cd dbt && uv run dbt parse --profiles-dir . && uv run mf validate-configs
 
-# Certified metrics must match across warehouses (scripts/parity.yml, ADR 0004). Runs every
-# suite through `mf query` on BigQuery (dry-run first) and Databricks, writes
-# docs/parity-results.md, fails on any difference beyond tolerance. Needs .env loaded.
+# Certified metrics must match across warehouses (scripts/parity.yml, ADR 0004). Compares
+# the parity target (BigQuery on the snapshot; dry-run first) with dbx (Databricks), writes
+# docs/parity-results.md, fails on any difference. Build both targets first; needs .env.
 parity:
 	uv run python scripts/parity.py
 

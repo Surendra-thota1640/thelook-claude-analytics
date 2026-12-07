@@ -33,6 +33,7 @@ Status: **M2 done** (2026-12-07). `make parity`: **29/29 checks match** with max
 source); see [parity-results](parity-results.md). Weeks start on Monday on both warehouses.
 
 Follow-ups:
-- Pin BigQuery to the same snapshot for parity runs (BigQuery copy job; free). Today the
-  BigQuery side reads live data, so lifetime metrics drift after its next rebuild.
+- ~~Pin BigQuery to the same snapshot for parity runs~~: done. `make mirror` pins
+  `thelook_snapshot` on BigQuery and loads that copy into Databricks; the `parity` target
+  reads it.
 - Name the gold primary-key constraints (Databricks warns about unnamed ones).
