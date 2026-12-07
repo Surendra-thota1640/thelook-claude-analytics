@@ -1,0 +1,205 @@
+{
+  "version": 2,
+  "config": {
+    "sample_questions": [
+      {
+        "id": "2168615042e0e5559bb84ede587ac66d",
+        "question": [
+          "Which country had the highest net revenue in Q3 2026?"
+        ]
+      },
+      {
+        "id": "2b4afb490da0e79b0da6fd252731a361",
+        "question": [
+          "How many new customers acquired through the Search channel placed their first order in 2024?"
+        ]
+      },
+      {
+        "id": "303c954351b60dd485b1699af74593df",
+        "question": [
+          "What is the repeat purchase rate of the 2023 customer cohort?"
+        ]
+      },
+      {
+        "id": "b4d54a76b349b200b1fe2d3df3777248",
+        "question": [
+          "What was the average order value in SEK in the United States in November 2026?"
+        ]
+      },
+      {
+        "id": "d9ba52bc552dacf842cd66c30d9811ec",
+        "question": [
+          "What was total net revenue in SEK in 2025?"
+        ]
+      }
+    ]
+  },
+  "data_sources": {
+    "tables": [
+      {
+        "identifier": "workspace.thelook_dev_metrics.mv_customers",
+        "column_configs": [
+          {
+            "column_name": "customer__country",
+            "synonyms": [
+              "country",
+              "market",
+              "region"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "customer__traffic_source",
+            "synonyms": [
+              "channel",
+              "acquisition source",
+              "marketing channel",
+              "traffic source"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "metric_time__day",
+            "synonyms": [
+              "date",
+              "day"
+            ]
+          },
+          {
+            "column_name": "metric_time__month",
+            "synonyms": [
+              "month"
+            ]
+          },
+          {
+            "column_name": "metric_time__quarter",
+            "synonyms": [
+              "quarter"
+            ]
+          },
+          {
+            "column_name": "metric_time__week",
+            "synonyms": [
+              "week"
+            ]
+          },
+          {
+            "column_name": "metric_time__year",
+            "synonyms": [
+              "year"
+            ]
+          }
+        ]
+      },
+      {
+        "identifier": "workspace.thelook_dev_metrics.mv_order_items",
+        "column_configs": [
+          {
+            "column_name": "customer__country",
+            "synonyms": [
+              "customer country"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "customer__traffic_source",
+            "synonyms": [
+              "channel",
+              "acquisition source",
+              "marketing channel",
+              "traffic source"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "metric_time__day",
+            "synonyms": [
+              "date",
+              "day"
+            ]
+          },
+          {
+            "column_name": "metric_time__month",
+            "synonyms": [
+              "month"
+            ]
+          },
+          {
+            "column_name": "metric_time__quarter",
+            "synonyms": [
+              "quarter"
+            ]
+          },
+          {
+            "column_name": "metric_time__week",
+            "synonyms": [
+              "week"
+            ]
+          },
+          {
+            "column_name": "metric_time__year",
+            "synonyms": [
+              "year"
+            ]
+          },
+          {
+            "column_name": "order_id__order_status",
+            "synonyms": [
+              "order status",
+              "status",
+              "cancelled",
+              "returned"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "order_item__category",
+            "synonyms": [
+              "category",
+              "product type",
+              "product category"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "order_item__country",
+            "synonyms": [
+              "country",
+              "market",
+              "region"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          },
+          {
+            "column_name": "order_item__department",
+            "synonyms": [
+              "department",
+              "gender",
+              "Men",
+              "Women"
+            ],
+            "enable_format_assistance": true,
+            "enable_entity_matching": true
+          }
+        ]
+      }
+    ]
+  },
+  "instructions": {
+    "text_instructions": [
+      {
+        "id": "cbde2df6a7c89370edc449dc5705d30c",
+        "content": [
+          "## DISAMBIGUATION\n- \"revenue\", \"sales\" or \"turnover\" means the certified net revenue_sek (cancelled and returned items excluded).\n- \"GMV\" or \"gross revenue\" is not a certified metric: say so and offer net revenue_sek instead.\n- \"new customers\" are dated by their first order (metric_time on mv_customers), not by signup.\n\n## DATA QUALITY NOTES\n- Data runs to 2026-12-07, so the latest month is partial.\n\n## CONSTRAINTS\n- Answer only with the certified measures of the attached metric views.\n- If no measure fits (margin, profit, signups, single-order lookups), say so instead of computing one.\n\n## Instructions you must follow when providing summaries\n- Name the metric and the exact date range used.\n- Round SEK amounts to 2 decimals and rates to 1 decimal as a percentage."
+        ]
+      }
+    ]
+  }
+}

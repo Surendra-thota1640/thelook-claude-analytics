@@ -75,6 +75,24 @@ The files in `metric_views/` are generated output. To change a metric, edit `_se
 and rerun `make metric-views`; CI fails if they are stale. `make parity` checks the views
 against `mf` on both warehouses.
 
+## AI/BI dashboard and Genie
+
+```bash
+make genie                         # Genie space "thelook: certified KPIs" on the metric views
+make dashboard                     # AI/BI dashboard on the metric views, with an "Ask Genie" button
+```
+
+Both are thin consumers of the certified metrics:
+
+- The dashboard's datasets are the metric views themselves, and every widget asks for
+  `MEASURE(\`revenue_sek\`)` and so on by name.
+- The Genie space is attached only to the metric views. It adds synonyms, value matching,
+  a short set of instructions and sample questions, never a formula.
+- Neither can define a KPI differently from `_semantic.yml`.
+
+The first deploy prints an id; add it to `.env` (`DATABRICKS_GENIE_SPACE_ID`,
+`DATABRICKS_DASHBOARD_ID`) so later deploys update the same objects and keep their URLs.
+
 ## What differs from BigQuery
 
 - **Re-parse when you switch warehouse.** `mf` reads `target/semantic_manifest.json`, which

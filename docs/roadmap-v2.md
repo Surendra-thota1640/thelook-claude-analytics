@@ -39,7 +39,6 @@ Follow-ups:
   reads it.
 - Name the gold primary-key constraints (Databricks warns about unnamed ones).
 
-Status: **M3 in progress**.
 
 - Done: Metric Views are generated from `_semantic.yml` (`make metric-views`,
   `scripts/export_metric_views.py`) and deployed to `workspace.thelook_dev_metrics`. CI
@@ -47,4 +46,9 @@ Status: **M3 in progress**.
 - Done: `make parity` compares three sources (BigQuery `mf`, Databricks `mf`, and the
   Databricks Metric Views queried with `MEASURE()` like a dashboard): **29/29 match, max
   diff 0**.
-- Next: an AI/BI dashboard and a Genie space on the Metric Views.
+- Done: an AI/BI dashboard (`make dashboard`) and a Genie space (`make genie`) on the Metric
+  Views, linked by an "Ask Genie" button. Genie's answers to golden questions match `mf`
+  exactly: 2025 revenue 17,059,051.22 SEK; top country Q3 2026 China, 2,601,265.36 SEK;
+  new Search customers 2024, 8,710. It declines uncertified questions (signups).
+
+Status: **M3 done** (2026-12-08).
