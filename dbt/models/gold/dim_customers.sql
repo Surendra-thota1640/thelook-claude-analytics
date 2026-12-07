@@ -1,4 +1,4 @@
-{{ config(cluster_by=['country']) }}
+{{ config(cluster_by=['country'], liquid_clustered_by=['country']) }}
 
 -- Grain: one row per registered user (customer), with lifetime order metrics.
 
@@ -66,9 +66,9 @@ select
     lifetime.first_order_date,
     lifetime.last_order_date,
     coalesce(lifetime.lifetime_orders, 0) as lifetime_orders,
-    coalesce(lifetime.lifetime_net_revenue_usd, 0) as lifetime_net_revenue_usd,
-    coalesce(lifetime.lifetime_net_revenue_eur, 0) as lifetime_net_revenue_eur,
-    coalesce(lifetime.lifetime_net_revenue_sek, 0) as lifetime_net_revenue_sek,
+    cast(coalesce(lifetime.lifetime_net_revenue_usd, 0) as {{ decimal_type(29, 2) }}) as lifetime_net_revenue_usd,
+    cast(coalesce(lifetime.lifetime_net_revenue_eur, 0) as {{ decimal_type(29, 2) }}) as lifetime_net_revenue_eur,
+    cast(coalesce(lifetime.lifetime_net_revenue_sek, 0) as {{ decimal_type(29, 2) }}) as lifetime_net_revenue_sek,
     lifetime.user_id is not null as has_ordered
 from users
 left join lifetime

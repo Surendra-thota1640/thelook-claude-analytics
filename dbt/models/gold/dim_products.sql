@@ -1,4 +1,4 @@
-{{ config(cluster_by=['category']) }}
+{{ config(cluster_by=['category'], liquid_clustered_by=['category']) }}
 
 -- Grain: one row per product, with its fulfilling distribution center.
 
@@ -32,8 +32,10 @@ select
     products.sku,
     products.distribution_center_id,
     distribution_centers.distribution_center_name,
-    round(cast(products.cost as numeric), 2) as cost_usd,
-    round(cast(products.retail_price as numeric), 2) as retail_price_usd
+    cast(round(cast(products.cost as {{ decimal_type(38, 9) }}), 2) as {{ decimal_type(29, 2) }}) as cost_usd,
+    cast(
+        round(cast(products.retail_price as {{ decimal_type(38, 9) }}), 2) as {{ decimal_type(29, 2) }}
+    ) as retail_price_usd
 from products
 left join distribution_centers
     on products.distribution_center_id = distribution_centers.distribution_center_id

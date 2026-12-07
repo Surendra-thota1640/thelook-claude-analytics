@@ -1,4 +1,4 @@
-{{ config(cluster_by=['country']) }}
+{{ config(cluster_by=['country'], liquid_clustered_by=['country']) }}
 
 -- Grain: one row per order. Revenue in USD (source currency) and converted to EUR/SEK
 -- at the as-of FX rate (latest rate on or before the order date). "Net" excludes cancelled and returned items.
@@ -34,13 +34,17 @@ select
     usd_per_eur,
     sek_per_eur,
     count(*) as item_count,
-    countif(not is_cancelled_or_returned) as net_item_count,
-    round(sum(sale_price_usd), 2) as gross_revenue_usd,
-    round(sum(sale_price_eur), 2) as gross_revenue_eur,
-    round(sum(sale_price_sek), 2) as gross_revenue_sek,
-    round(sum(if(is_cancelled_or_returned, 0, sale_price_usd)), 2) as net_revenue_usd,
-    round(sum(if(is_cancelled_or_returned, 0, sale_price_eur)), 2) as net_revenue_eur,
-    round(sum(if(is_cancelled_or_returned, 0, sale_price_sek)), 2) as net_revenue_sek
+    sum(case when not is_cancelled_or_returned then 1 else 0 end) as net_item_count,
+    cast(round(sum(sale_price_usd), 2) as {{ decimal_type(29, 2) }}) as gross_revenue_usd,
+    cast(round(sum(sale_price_eur), 2) as {{ decimal_type(29, 2) }}) as gross_revenue_eur,
+    cast(round(sum(sale_price_sek), 2) as {{ decimal_type(29, 2) }}) as gross_revenue_sek,
+    cast(
+        round(sum(if(is_cancelled_or_returned, 0, sale_price_usd)), 2) as {{ decimal_type(29, 2) }}
+    ) as net_revenue_usd,
+    cast(
+        round(sum(if(is_cancelled_or_returned, 0, sale_price_eur)), 2) as {{ decimal_type(29, 2) }}
+    ) as net_revenue_eur,
+    cast(round(sum(if(is_cancelled_or_returned, 0, sale_price_sek)), 2) as {{ decimal_type(29, 2) }}) as net_revenue_sek
 from items
 group by
     order_id,

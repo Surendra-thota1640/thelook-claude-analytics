@@ -1,0 +1,25 @@
+[project]
+name = "dbx-mirror"
+version = "0.1.0"
+description = "Mirror a pinned snapshot of thelook (and thelook_bronze.fx_rates_raw) from BigQuery into Databricks bronze Delta tables."
+requires-python = ">=3.12"
+dependencies = [
+    "databricks-sdk>=0.40",
+    "google-cloud-bigquery>=3.25",
+    "pyarrow>=17",
+]
+
+[project.scripts]
+dbx-mirror = "dbx_mirror.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -13,13 +13,13 @@ with source as (
 )
 
 select
-    cast(id as int64) as product_id,
+    cast(id as bigint) as product_id,
     cast(name as string) as product_name,
     cast(brand as string) as brand,
     cast(category as string) as category,
     cast(department as string) as department,
     cast(sku as string) as sku,
-    cast(cost as float64) as cost,
-    cast(retail_price as float64) as retail_price,
-    cast(distribution_center_id as int64) as distribution_center_id
+    cast(cost as {{ float_type() }}) as cost,
+    cast(retail_price as {{ float_type() }}) as retail_price,
+    cast(distribution_center_id as bigint) as distribution_center_id
 from source

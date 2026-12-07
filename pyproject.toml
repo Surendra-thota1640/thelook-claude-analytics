@@ -4,8 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "dbt-bigquery>=1.9",
-    "dbt-metricflow[dbt-bigquery]>=0.16,<0.17",
+    "dbt-databricks>=1.10",
+    "dbt-metricflow[dbt-bigquery,dbt-databricks]>=0.16,<0.17",
     "fx-loader",
+    "dbx-mirror",
     "google-cloud-bigquery>=3.25",
 ]
 
@@ -19,10 +21,11 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["ingestion/fx_loader"]
+members = ["ingestion/fx_loader", "ingestion/dbx_mirror"]
 
 [tool.uv.sources]
 fx-loader = { workspace = true }
+dbx-mirror = { workspace = true }
 
 [tool.ruff]
 line-length = 120

@@ -5,6 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Stack
 - Python 3.12 managed by **uv** (venv at `.venv`); bootstrap with `make setup`
 - **dbt-bigquery 1.9+** — dbt project in `dbt/`; `profiles.yml` co-located there
+- **dbt-databricks** — second target `dbx` (`DBT_TARGET=dbx`); same models and metrics (docs/adr/0004, docs/databricks.md)
 - **SQLFluff** (BigQuery dialect, dbt templater) + **Ruff** for linting; **pre-commit** enforces both on commit
 
 ## GCP / Sandbox Rules
@@ -40,6 +41,8 @@ Cluster gold tables with `cluster_by` (country/category where the grain has them
 
 ## Code Rules
 - **Never `SELECT *`** — always list columns explicitly
+- **Portable SQL** — must run on BigQuery and Databricks: no `countif`/`date_diff`/`timestamp_diff`/`int64`/bare `numeric`;
+  use `dbt/macros/portable.sql` (`decimal_type`, `float_type`, `utc_date`, `fx_convert`) and `dbt.datediff`
 - Use `{{ source('thelook_ecommerce', '<table>') }}` in staging; `{{ ref() }}` everywhere else
 - Every model must have a `description:` in its YAML schema file
 
@@ -51,6 +54,7 @@ make test    # pytest (ingestion, scripts) + dbt test (schema + singular tests)
 make docs    # dbt docs generate + serve
 make semantic # dbt parse + mf validate-configs (MetricFlow, checked against BigQuery)
 make ingest  # fx-loader: Frankfurter FX rates → thelook_bronze.fx_rates_raw
+make mirror  # dbx-mirror: snapshot thelook + FX rates → Databricks <catalog>.thelook_bronze
 make toolbox # install pinned MCP Toolbox (BigQuery MCP server in .mcp.json, read-only)
 make evals   # golden-question evals of the copilot via `claude -p` → docs/eval-results.md
 ```

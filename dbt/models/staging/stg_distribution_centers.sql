@@ -9,9 +9,9 @@ with source as (
 )
 
 select
-    cast(id as int64) as distribution_center_id,
+    cast(id as bigint) as distribution_center_id,
     cast(name as string) as distribution_center_name,
-    cast(latitude as float64) as latitude,
-    cast(longitude as float64) as longitude,
-    cast(distribution_center_geom as geography) as distribution_center_geom
+    cast(latitude as {{ float_type() }}) as latitude,
+    cast(longitude as {{ float_type() }}) as longitude,
+    cast(distribution_center_geom as {{ geography_type() }}) as distribution_center_geom
 from source

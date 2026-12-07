@@ -2,6 +2,7 @@ version: 2
 
 # Gold marts: contracts are enforced for every model (see dbt_project.yml +contract).
 # BigQuery enforces not_null; primary_key is declared NOT ENFORCED and backed by tests.
+# Types use spellings valid on BigQuery and Databricks (ADR 0004): bigint, boolean, decimal(p, s).
 
 models:
   - name: fct_orders
@@ -17,14 +18,14 @@ models:
     columns:
       - name: order_id
         description: "Primary key: unique identifier of the order."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
           - unique
       - name: customer_id
         description: "Customer who placed the order. FK to dim_customers."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
@@ -76,42 +77,42 @@ models:
                 severity: warn
       - name: item_count
         description: "Number of items in the order, all statuses."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: net_item_count
         description: "Number of items excluding cancelled and returned."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: gross_revenue_usd
         description: "Sum of item sale prices in USD, all statuses."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: gross_revenue_eur
         description: "gross_revenue_usd converted to EUR at the order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: gross_revenue_sek
         description: "gross_revenue_usd converted to SEK at the order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_revenue_usd
         description: "Sum of item sale prices in USD excluding cancelled and returned items."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_revenue_eur
         description: "net_revenue_usd converted to EUR at the order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_revenue_sek
         description: "net_revenue_usd converted to SEK at the order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: fx_rate_date
@@ -121,12 +122,12 @@ models:
           - type: not_null
       - name: usd_per_eur
         description: "USD per 1 EUR on fx_rate_date."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
       - name: sek_per_eur
         description: "SEK per 1 EUR on fx_rate_date."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
 
@@ -166,57 +167,57 @@ models:
                 field: category
       - name: order_count
         description: "Distinct orders containing at least one item in this category."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: items_ordered
         description: "Items ordered, all statuses."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: net_items_sold
         description: "Items ordered excluding cancelled and returned."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: items_cancelled
         description: "Items with status Cancelled."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: items_returned
         description: "Items with status Returned."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: gross_revenue_usd
         description: "Sum of item sale prices in USD, all statuses."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_revenue_usd
         description: "Sum of item sale prices in USD excluding cancelled and returned items."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_revenue_eur
         description: "Net revenue converted to EUR at each order's order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_revenue_sek
         description: "Net revenue converted to SEK at each order's order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_cost_usd
         description: "Product cost in USD of the net items sold."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: net_gross_margin_usd
         description: "net_revenue_usd minus net_cost_usd."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
 
@@ -232,7 +233,7 @@ models:
     columns:
       - name: customer_id
         description: "Primary key: thelook user id."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
@@ -248,7 +249,7 @@ models:
         data_type: string
       - name: age
         description: "Customer age in years."
-        data_type: int64
+        data_type: bigint
       - name: gender
         description: "Customer gender: M or F."
         data_type: string
@@ -279,10 +280,10 @@ models:
                 severity: warn
       - name: latitude
         description: "Latitude of the address."
-        data_type: float64
+        data_type: "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
       - name: longitude
         description: "Longitude of the address."
-        data_type: float64
+        data_type: "{{ 'float64' if target.type == 'bigquery' else 'double' }}"
       - name: acquisition_source
         description: "Channel the customer signed up through."
         data_type: string
@@ -301,27 +302,27 @@ models:
         data_type: date
       - name: lifetime_orders
         description: "Number of orders placed, all statuses."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
       - name: lifetime_net_revenue_usd
         description: "Lifetime net revenue in USD (excludes cancelled and returned items)."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: lifetime_net_revenue_eur
         description: "Lifetime net revenue in EUR, each item converted at its order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: lifetime_net_revenue_sek
         description: "Lifetime net revenue in SEK, each item converted at its order-date rate."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
         constraints:
           - type: not_null
       - name: has_ordered
         description: "True if the customer has placed at least one order."
-        data_type: bool
+        data_type: boolean
         constraints:
           - type: not_null
 
@@ -336,7 +337,7 @@ models:
     columns:
       - name: product_id
         description: "Primary key: thelook product id."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
@@ -366,13 +367,13 @@ models:
         data_type: string
       - name: cost_usd
         description: "Unit cost in USD, rounded to cents."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
       - name: retail_price_usd
         description: "List price in USD, rounded to cents."
-        data_type: numeric(29, 2)
+        data_type: decimal(29, 2)
       - name: distribution_center_id
         description: "Distribution center that stocks the product. FK to stg_distribution_centers."
-        data_type: int64
+        data_type: bigint
         data_tests:
           - relationships:
               arguments:
@@ -395,14 +396,14 @@ models:
     columns:
       - name: order_item_id
         description: "Primary key: unique identifier of the order item."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
           - unique
       - name: order_id
         description: "Parent order. FK to fct_orders."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
@@ -412,7 +413,7 @@ models:
                 field: order_id
       - name: customer_id
         description: "Customer who placed the order. FK to dim_customers."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
@@ -422,7 +423,7 @@ models:
                 field: customer_id
       - name: product_id
         description: "Product sold. FK to dim_products."
-        data_type: int64
+        data_type: bigint
         constraints:
           - type: not_null
         data_tests:
@@ -478,22 +479,22 @@ models:
         data_type: string
       - name: is_cancelled_or_returned
         description: "True when the item was cancelled or returned (excluded from net amounts)."
-        data_type: bool
+        data_type: boolean
         constraints:
           - type: not_null
       - name: sale_price_usd
         description: "Item sale price in USD (source currency)."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
       - name: sale_price_eur
         description: "Sale price in EUR at the as-of FX rate for order_date."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
       - name: sale_price_sek
         description: "Sale price in SEK at the as-of FX rate for order_date."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
       - name: fx_rate_date
@@ -503,16 +504,16 @@ models:
           - type: not_null
       - name: net_sale_price_usd
         description: "sale_price_usd, or 0 when the item was cancelled or returned."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
       - name: net_sale_price_eur
         description: "sale_price_eur, or 0 when the item was cancelled or returned."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
       - name: net_sale_price_sek
         description: "sale_price_sek, or 0 when the item was cancelled or returned. Backs the revenue_sek metric."
-        data_type: numeric(38, 9)
+        data_type: decimal(38, 9)
         constraints:
           - type: not_null
