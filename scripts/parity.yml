@@ -1,0 +1,41 @@
+# Cross-warehouse parity suites for certified metrics (ADR 0004, `make parity`).
+#
+# Each suite runs its metrics once per slice through `mf query` on every target and
+# compares the results row by row. A metric with `certified: true` in _semantic.yml must
+# appear in a suite, or the run fails: certified means "checked", not just "declared".
+#
+# Both targets read the same pinned snapshot (`make mirror`): `parity` is BigQuery on
+# thelook_snapshot, `dbx` is Databricks on thelook_bronze. Build both before running:
+#   make mirror && make build DBT_TARGET=parity && make build DBT_TARGET=dbx && make parity
+# The window must be closed, and its end at least one full week before the snapshot date:
+# MetricFlow widens the last weekly bucket to the whole week.
+
+targets: [parity, dbx]
+
+window:
+  start: "2025-01-01"
+  end: "2026-11-30"
+
+# Largest allowed absolute difference per metric. Counts default to 0 (exact).
+tolerance:
+  default: 0
+  revenue_sek: 0.01
+  avg_order_value_sek: 0.01
+  repeat_purchase_rate: 0.000000001
+
+suites:
+  - name: order_metrics
+    metrics: [revenue_sek, orders, net_orders, avg_order_value_sek]
+    slices:
+      - [metric_time__month]
+      - [metric_time__month, order_item__country]
+      - [metric_time__month, order_item__category]
+      - [metric_time__month, order_id__order_status]
+      - [metric_time__week]
+
+  - name: customer_metrics
+    metrics: [new_customers, repeat_customers, repeat_purchase_rate]
+    slices:
+      - [metric_time__month]
+      - [metric_time__month, customer__country]
+      - [metric_time__month, customer__traffic_source]

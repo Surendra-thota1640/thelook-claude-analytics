@@ -1,4 +1,4 @@
-.PHONY: setup lint build test docs ingest mirror semantic toolbox evals
+.PHONY: setup lint build test docs ingest mirror semantic parity toolbox evals
 
 # Warehouse for dbt and mf: dev (BigQuery, default) or dbx (Databricks). ADR 0004.
 #   make build DBT_TARGET=dbx
@@ -29,9 +29,9 @@ docs:
 ingest:
 	uv run fx-loader
 
-# Copy a snapshot of thelook + fx_rates_raw from BigQuery into Databricks bronze
-# (<catalog>.thelook_bronze). Free on the BigQuery side (tabledata.list). Needs
-# DATABRICKS_CONFIG_PROFILE and DATABRICKS_WAREHOUSE_ID; see docs/databricks.md.
+# Pin one snapshot of thelook + fx_rates_raw on both warehouses: BigQuery copy jobs into
+# thelook_snapshot, then that copy into Databricks <catalog>.thelook_bronze. Free on the
+# BigQuery side (copy jobs, tabledata.list). Needs .env loaded; see docs/databricks.md.
 # Existing tables are kept unless you pass MIRROR_ARGS=--replace.
 mirror:
 	uv run dbx-mirror $(MIRROR_ARGS)
@@ -39,6 +39,12 @@ mirror:
 # Re-parse, then validate MetricFlow semantic models and metrics against BigQuery.
 semantic:
 	cd dbt && uv run dbt parse --profiles-dir . && uv run mf validate-configs
+
+# Certified metrics must match across warehouses (scripts/parity.yml, ADR 0004). Compares
+# the parity target (BigQuery on the snapshot; dry-run first) with dbx (Databricks), writes
+# docs/parity-results.md, fails on any difference. Build both targets first; needs .env.
+parity:
+	uv run python scripts/parity.py
 
 # MCP Toolbox for Databases: the BigQuery MCP server in .mcp.json. Pinned, checksum-verified.
 TOOLBOX_VERSION := 1.18.0
