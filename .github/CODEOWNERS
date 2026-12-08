@@ -1,0 +1,24 @@
+# Code owners: GitHub requests a review from these owners on every PR that touches their
+# paths. With branch protection "Require review from Code Owners" on main, the PR cannot
+# merge until they approve (README: "Who controls a KPI").
+#
+# Certified KPIs belong to the analytics-engineering domain (meta.owner in _semantic.yml).
+# This repo has a single maintainer, who stands in for that domain team. In an
+# organization, replace the handle with the team, e.g. @your-org/analytics-engineering.
+
+# KPI definitions: the only place a metric is defined (ADR 0002)
+/dbt/models/semantic/             @Surendra-thota1640
+
+# What the KPIs are computed from: gold marts and their enforced contracts
+/dbt/models/gold/                 @Surendra-thota1640
+
+# Generated and published metric assets: Databricks Metric Views, the Genie space, the dashboard
+/metric_views/                    @Surendra-thota1640
+/genie/                           @Surendra-thota1640
+/dashboards/                      @Surendra-thota1640
+
+# How certification is proved: parity suites, golden questions, and their checks
+/scripts/parity.yml               @Surendra-thota1640
+/evals/golden_questions.yaml      @Surendra-thota1640
+/scripts/tests/test_metric_governance.py @Surendra-thota1640
+/.github/CODEOWNERS               @Surendra-thota1640

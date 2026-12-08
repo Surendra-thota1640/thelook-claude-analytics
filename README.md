@@ -1,73 +1,276 @@
 # thelook-claude-analytics
 
-**Ask business questions in plain English and get governed, cost-checked answers, from
-BigQuery or Databricks. KPIs are defined once in the semantic layer, so Claude, a dashboard
-and Genie give the same number. The data stack and the AI analyst were built with Claude Code.**
+**One governed definition per KPI, answered the same way everywhere.** Ask a business
+question in plain English, to Claude, to Databricks Genie or on a dashboard, on BigQuery or
+Databricks, and get the same certified number. The data stack and the AI analyst were built
+with Claude Code.
 
 [![ci](https://github.com/Surendra-thota1640/thelook-claude-analytics/actions/workflows/ci.yml/badge.svg)](https://github.com/Surendra-thota1640/thelook-claude-analytics/actions/workflows/ci.yml)
 [![nightly](https://github.com/Surendra-thota1640/thelook-claude-analytics/actions/workflows/nightly.yml/badge.svg)](https://github.com/Surendra-thota1640/thelook-claude-analytics/actions/workflows/nightly.yml)
+[![release](https://img.shields.io/github/v/release/Surendra-thota1640/thelook-claude-analytics)](https://github.com/Surendra-thota1640/thelook-claude-analytics/releases/latest)
 
-**v2.0** adds Databricks next to BigQuery: the same dbt project, the same certified metrics,
-and an AI analyst that works on either warehouse
-([ADR 0004](docs/adr/0004-warehouse-agnostic.md), [roadmap](docs/roadmap-v2.md)). v1.0
-(BigQuery only) is tagged [`v1.0.0`](https://github.com/Surendra-thota1640/thelook-claude-analytics/tree/v1.0.0).
+| | |
+|---|---|
+| **Certified KPIs** | 7, defined once in [`_semantic.yml`](dbt/models/semantic/_semantic.yml), each with an owner |
+| **Same number everywhere** | MetricFlow on BigQuery = MetricFlow on Databricks = Databricks Metric Views: **29/29 checks, max difference 0** |
+| **AI answers** | Claude **20/20** on BigQuery, **20/20** on Databricks; Genie **19/20**, on the same golden questions |
+| **Change control** | A KPI changes only through a PR that its domain owner reviews and that CI checks |
+
+## Contents
+
+- [The problem this solves](#the-problem-this-solves)
+- [Architecture](#architecture)
+- [Certified KPIs: defined once, owned, approved](#certified-kpis-defined-once-owned-approved)
+- [From the semantic layer to Databricks Metric Views](#from-the-semantic-layer-to-databricks-metric-views)
+- [How Claude, Genie and BI tools answer](#how-claude-genie-and-bi-tools-answer)
+- [One KPI, end to end: `revenue_sek`](#one-kpi-end-to-end-revenue_sek)
+- [Proof: parity and evals](#proof-parity-and-evals)
+- [Benefits](#benefits)
+- [What Claude Code did vs what I decided](#what-claude-code-did-vs-what-i-decided)
+- [Quick start](#quick-start) · [Links](#links)
+
+## The problem this solves
+
+In most companies, "revenue" is computed in many places:
+- a SQL view for finance;
+- a calculated field in the BI tool;
+- a formula in someone's spreadsheet;
+- and now an AI assistant that writes its own SQL.
+
+Each copy drifts a little: one includes cancelled orders, another converts currency on a
+different day. The numbers disagree, and nobody can say which one is right.
+
+This project makes that impossible by design:
+
+1. Each KPI is **defined once**, in a version-controlled semantic layer.
+2. Each KPI has an **owner**, who **approves every change** to it.
+3. Every consumer reads the **same definition**:
+   - Claude, through MetricFlow;
+   - Genie and dashboards, through Metric Views generated from that definition.
+4. The equality is **proved, not assumed**: automated parity checks and golden-question evals.
 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    subgraph sources[Sources]
-        pub[("bigquery-public-data<br/>thelook_ecommerce")]
-        fx["Frankfurter API<br/>ECB FX rates"]
+flowchart TB
+    subgraph GOV["① Govern: define and approve once"]
+        direction LR
+        owner(["Domain owner<br/>analytics-engineering<br/>(.github/CODEOWNERS)"])
+        sem["dbt/models/semantic/_semantic.yml<br/>7 certified KPIs<br/>label · definition · owner"]
+        gates["CI gates<br/>governance test · gold contracts<br/>metric-view drift · dbt build"]
+        owner -- "reviews and approves the PR" --> sem --> gates
     end
 
-    subgraph dbt["One dbt project · DBT_TARGET picks the warehouse"]
-        stg["staging → silver → gold<br/>portable SQL, enforced contracts"]
-        sem["_semantic.yml<br/>7 certified metrics (MetricFlow)"]
+    subgraph DATA["② Build: one dbt project, two warehouses (DBT_TARGET)"]
+        direction LR
+        src[("thelook_ecommerce<br/>+ ECB FX rates")]
+        bq["BigQuery<br/>staging → silver → gold"]
+        dbx["Databricks<br/>staging → silver → gold<br/>(pinned snapshot)"]
+        src --> bq
+        src -- "make mirror" --> dbx
     end
 
-    subgraph bq["BigQuery (dev)"]
-        bqgold[("thelook_dev_*")]
+    subgraph SERVE["③ Serve: one definition, two engines"]
+        direction LR
+        mf["MetricFlow<br/>mf query"]
+        mv["Unity Catalog Metric Views<br/>mv_order_items · mv_customers<br/>generated by make metric-views"]
     end
 
-    subgraph dbx["Databricks Free (dbx)"]
-        snap[("thelook_bronze<br/>pinned snapshot")]
-        dbxgold[("workspace.thelook_dev_*")]
-        mv["Metric Views<br/>generated from _semantic.yml"]
-        dash["AI/BI dashboard"]
-        genie["Genie space"]
+    subgraph USE["④ Consume"]
+        direction LR
+        claude["Claude Code AI analyst<br/>thelook-analytics skill"]
+        genie["Databricks Genie space"]
+        dash["Databricks AI/BI dashboard"]
     end
 
-    subgraph claude["Claude Code AI analyst"]
-        skill["thelook-analytics skill<br/>mf query · cost guard · read-only SQL"]
-        evals["golden-question evals<br/>Claude and Genie, per warehouse"]
-    end
+    sem -- "read at query time" --> mf
+    sem -- "generated (never hand-written)" --> mv
+    bq --> mf
+    dbx --> mf
+    dbx --> mv
+    mf --> claude
+    mv --> genie
+    mv --> dash
 
-    pub --> stg
-    fx -->|fx_loader| stg
-    pub -->|"dbx-mirror (snapshot)"| snap --> stg
-    stg --> bqgold & dbxgold
-    sem --> skill
-    sem -->|make metric-views| mv --> dash & genie
-    bqgold & dbxgold --> skill --> evals
-    genie --> evals
-    bqgold --> looker["Looker Studio"]
-    sem -.->|"make parity: 29/29, max diff 0"| mv
-
-    gha["GitHub Actions<br/>ci · nightly · docs"] -.->|"Workload Identity Federation<br/>(no keys)"| bq
+    proof{{"⑤ Prove: make parity 29/29, max diff 0<br/>make evals: Claude 20/20 + 20/20, Genie 19/20"}}
+    mf -.-> proof
+    mv -.-> proof
 ```
 
-- **Layers:** dbt builds staging → silver → gold (ADR [0001](docs/adr/0001-layer-naming.md)).
-- **Metrics:** defined once in MetricFlow and never in prompts
-  (ADR [0002](docs/adr/0002-semantic-layer.md)).
-- **CI:** authenticates without service-account keys (ADR [0003](docs/adr/0003-keyless-ci.md)).
-- **v2.0:** the same models and metrics run on Databricks via portable SQL macros, and the
-  Databricks Metric Views are generated from the semantic layer, never written by hand
-  (ADR [0004](docs/adr/0004-warehouse-agnostic.md)).
+| Layer | What it is | Where |
+|---|---|---|
+| ① Govern | KPI definitions, ownership, approval rules, CI gates | `_semantic.yml`, `.github/CODEOWNERS`, `.github/workflows/ci.yml` |
+| ② Build | dbt models, staging → silver → gold, with portable SQL for both warehouses and enforced contracts on gold | `dbt/models`, `dbt/macros/portable.sql`, ADR [0001](docs/adr/0001-layer-naming.md), [0004](docs/adr/0004-warehouse-agnostic.md) |
+| ③ Serve | MetricFlow computes metrics on either warehouse; Metric Views publish them inside Databricks | `mf query`, `metric_views/`, `scripts/export_metric_views.py` |
+| ④ Consume | Claude, Genie, AI/BI dashboard | `.claude/skills/thelook-analytics`, `genie/`, `dashboards/` |
+| ⑤ Prove | Parity across engines; golden questions for each analyst | `make parity`, `make evals` |
 
-## Results
+## Certified KPIs: defined once, owned, approved
 
-Same 20 golden questions, same expected answers on both warehouses:
+### What a certified KPI looks like
+
+Every KPI is a few lines of YAML in
+[`dbt/models/semantic/_semantic.yml`](dbt/models/semantic/_semantic.yml), and that is the
+**only** place it is defined (ADR [0002](docs/adr/0002-semantic-layer.md)):
+
+```yaml
+metrics:
+  - name: revenue_sek
+    label: "Revenue (SEK)"                       # display name in BI tools and Genie
+    description: >                               # the business definition, in words
+      Net revenue in SEK: item sale prices excluding cancelled and returned items, converted
+      at the latest ECB rate on or before each order date.
+    type: simple
+    type_params:
+      measure: revenue_sek                       # SUM(net_sale_price_sek) on fct_order_items
+    config:
+      meta:
+        certified: true                          # published to every consumer
+        owner: analytics-engineering             # the domain that approves changes
+```
+
+| KPI | Definition (short) | Owner |
+|---|---|---|
+| `revenue_sek` | Net revenue in SEK; cancelled and returned items excluded; ECB rate on the order date | analytics-engineering |
+| `orders` | Distinct orders, any status | analytics-engineering |
+| `net_orders` | Distinct orders with at least one kept item | analytics-engineering |
+| `avg_order_value_sek` | `revenue_sek / net_orders` | analytics-engineering |
+| `new_customers` | Customers whose first order falls in the period | analytics-engineering |
+| `repeat_customers` | Customers with 2 or more lifetime orders, dated by first order | analytics-engineering |
+| `repeat_purchase_rate` | `repeat_customers / new_customers` | analytics-engineering |
+
+The `certified` and `owner` tags travel with the metric:
+- into each generated Metric View's comment, `[certified, owner: analytics-engineering]`, which
+  Databricks users and Genie see;
+- into the owner column of the [parity report](docs/parity-results.md).
+
+### Who controls a KPI, and how a change is approved
+
+A KPI can only change through a pull request, and every PR passes through the same gates:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Analyst / engineer
+    participant PR as Pull request
+    participant O as Domain owner<br/>(CODEOWNERS)
+    participant CI as CI
+    participant P as Published KPI<br/>(mf · Metric Views · Genie · dashboard)
+
+    A->>PR: Edit _semantic.yml (e.g. exclude returns from revenue_sek)
+    PR->>O: Review requested automatically (CODEOWNERS)
+    PR->>CI: Run gates
+    CI-->>PR: Governance test: label, definition, owner, certified, parity coverage
+    CI-->>PR: Metric views up to date: regenerated SQL must be committed
+    CI-->>PR: Lint, unit tests, full dbt build with enforced gold contracts
+    O-->>PR: Approve (or request changes)
+    PR->>P: Merge, then make metric-views / genie / dashboard
+    Note over P: make parity and make evals prove every consumer agrees
+```
+
+| Control | What it enforces | How |
+|---|---|---|
+| **Single source** | A KPI exists only in `_semantic.yml`. Prompts, BI fields and hand-written SQL never redefine it | ADR 0002; `CLAUDE.md` rule; the skill uses `mf query` |
+| **Ownership** | Every metric declares `meta.owner` | `scripts/tests/test_metric_governance.py` (CI) |
+| **Approval** | Changes to metrics, gold models, metric views, Genie, the dashboard or the golden questions request the owner's review | [`.github/CODEOWNERS`](.github/CODEOWNERS); enforced when `main` requires code-owner review |
+| **Certification** | Every published metric has a label and a definition and is `certified: true` | Governance test (CI) |
+| **Proof obligation** | Every certified metric is covered by a parity suite | Governance test (CI) + `make parity` |
+| **No drift in BI** | The Databricks Metric Views equal what `_semantic.yml` generates | CI step "Metric views up to date" |
+| **Stable inputs** | Gold tables keep their columns and types | Enforced dbt contracts on gold |
+
+> **Enforcement note.** `CODEOWNERS` makes GitHub request the owner's review automatically.
+> To make that approval **required**, turn on *Require review from Code Owners* in
+> `main`'s branch protection. This repo has a single maintainer, who can't approve their own
+> PRs, so it isn't turned on here. In a team repo, point `CODEOWNERS` at the domain team
+> (`@org/analytics-engineering`) and turn it on.
+
+## From the semantic layer to Databricks Metric Views
+
+Databricks can't read dbt's semantic layer directly, so `make metric-views`
+([`scripts/export_metric_views.py`](scripts/export_metric_views.py)) **compiles** it:
+
+1. It reads the compiled semantic manifest (`dbt parse` → `target/semantic_manifest.json`).
+2. It generates one Unity Catalog **Metric View** per semantic model that owns metrics:
+   `mv_order_items` and `mv_customers` in `workspace.thelook_dev_metrics`.
+3. It commits the generated SQL to [`metric_views/`](metric_views/), with the header
+   "GENERATED … Do not edit", and deploys it with `CREATE OR REPLACE VIEW … WITH METRICS`.
+
+| In `_semantic.yml` (MetricFlow) | Becomes, in the Metric View |
+|---|---|
+| Semantic model `order_items` on `fct_order_items` | View `mv_order_items`, `source: workspace.thelook_dev_gold.fct_order_items` |
+| Foreign entity `customer` | A many-to-one join to `dim_customers` |
+| Categorical dimension `country` | Dimension `order_item__country`, the same name `mf` uses |
+| Time dimension `order_date` | `metric_time__day`, `__week`, `__month`, `__quarter`, `__year` |
+| Simple metric `revenue_sek` (sum of `net_sale_price_sek`) | Measure `revenue_sek: SUM(net_sale_price_sek)` |
+| Ratio metric `avg_order_value_sek` | `CAST(MEASURE(revenue_sek) AS DOUBLE) / NULLIF(MEASURE(net_orders), 0)` |
+| `label`, `description`, `meta.certified`, `meta.owner` | `display_name`, and the comment `[certified, owner: …] <definition>` |
+
+Two rules keep the Metric Views honest:
+- **Unsupported shapes fail loudly.** If the generator meets something it can't express
+  exactly (metric filters, cumulative or derived metrics, cross-model ratios), it stops with
+  an error instead of approximating.
+- **Drift fails CI.** CI regenerates the views on every PR and fails if the committed files
+  differ.
+
+The dimension names are MetricFlow's own (`order_item__country`, `metric_time__month`), so a
+question means the same thing in `mf` and in a Metric View.
+
+## How Claude, Genie and BI tools answer
+
+| Consumer | Asks through | Reads | Can it redefine a KPI? |
+|---|---|---|---|
+| **Claude Code AI analyst** ([skill](.claude/skills/thelook-analytics/SKILL.md)) | `mf query --metrics … --group-by …` | `_semantic.yml` via MetricFlow, on the warehouse `DBT_TARGET` picks | No: the skill says metrics come only from `mf`. Row-level lookups go through read-only SQL tools that refuse writes |
+| **Databricks Genie** ([space](genie/thelook_certified_kpis.json)) | Natural language → `SELECT MEASURE(revenue_sek) …` | The two generated Metric Views only, with no raw tables attached | No: it holds synonyms and instructions, never formulas |
+| **AI/BI dashboard** ([definition](dashboards/thelook_certified_kpis.lvdash.json)) | Widgets ask for `MEASURE(\`revenue_sek\`)` by name | The generated Metric Views as datasets | No: it has no calculated fields |
+| *Looker Studio (v1)* | Charts on gold tables | BigQuery gold marts | *Yes: it reads tables, not metrics, so it sits outside this guarantee* |
+
+What each consumer does when a question has **no** certified metric (for example "signups"):
+- **Claude** says signups aren't a certified metric, then answers with a labelled row-level
+  lookup on `dim_customers`.
+- **Genie** can only see certified metrics. It should decline; in the evals it instead
+  answered with the nearest metric, `new_customers`, the one miss in its 19/20.
+
+### Guardrails around the AI analyst
+
+| Guardrail | Effect |
+|---|---|
+| Cost check before every query | `scripts/dry_run.py`: a BigQuery dry run, or Databricks `EXPLAIN COST`; refused above 1 GB |
+| Read-only lookups | BigQuery MCP toolbox (write-blocked, allowed datasets, SELECT-only hook); on Databricks, `scripts/dbx_sql.py` (one parsed query, gold marts and metric views only, 100 rows) |
+| Hooks | Destructive `bq` commands are blocked, and SQL is linted on every edit |
+| Evals can't be gamed | The analyst can't read the answer key; MCP servers are loaded explicitly per warehouse |
+
+## One KPI, end to end: `revenue_sek`
+
+The question "What was net revenue in SEK in 2025?", asked four ways:
+
+| Path | What actually runs | Answer |
+|---|---|---|
+| **Claude on BigQuery** | `mf query --metrics revenue_sek --start-time 2025-01-01 --end-time 2025-12-31` (`DBT_TARGET=dev`) | **17,059,051.22** |
+| **Claude on Databricks** | The same `mf query`, with `DBT_TARGET=dbx` | **17,059,051.22** |
+| **Genie** | `SELECT ROUND(MEASURE(revenue_sek), 2) FROM workspace.thelook_dev_metrics.mv_order_items WHERE metric_time__year …` | **17,059,051.22** |
+| **Independent check** | Hand-written SQL on `fct_order_items` in the golden file (not the semantic layer) | **17,059,051.22** |
+
+The dashboard's revenue tiles and charts use the same `MEASURE(revenue_sek)` on the same
+view. Changing what "revenue" means is one edit to `_semantic.yml`, approved by its owner.
+That edit reaches all four paths after `make metric-views`, and the parity and eval checks
+then confirm they still agree.
+
+## Proof: parity and evals
+
+**Parity** (`make parity`, [report](docs/parity-results.md)) compares each certified metric
+across three engines on a pinned snapshot of the data:
+- the engines: MetricFlow on BigQuery, MetricFlow on Databricks, and the Databricks Metric
+  Views through `MEASURE()` SQL;
+- the slices: by month, week, country, category, order status, customer country and
+  acquisition channel.
+
+| Check | Result |
+|---|---|
+| Certified-metric slices compared | **29/29 match** |
+| Largest difference | **0** (tolerance 0 for counts, 0.01 SEK for amounts) |
+
+**Golden-question evals** (`make evals`) ask 20 business questions and check the answers
+against independent SQL. The expected answers are identical on both warehouses.
 
 | Who answers | Warehouse | Accuracy | Per question | Report |
 |---|---|---|---|---|
@@ -75,31 +278,24 @@ Same 20 golden questions, same expected answers on both warehouses:
 | Claude (skill + `mf`) | Databricks | **20/20** | 26 s, $0.20 | [eval-results-dbx](docs/eval-results-dbx.md) |
 | Genie (metric views) | Databricks | **19/20** | 21 s | [eval-results-dbx-genie](docs/eval-results-dbx-genie.md) |
 
-Genie only sees the certified metric views. It correctly declines a row-level lookup, but
-answers "signups" with the new-customer count instead of saying signups aren't certified.
-
-| Check | Value |
+| Engineering checks | Value |
 |---|---|
-| Metric parity: MetricFlow on BigQuery vs Databricks vs Metric Views, pinned snapshot | **29/29**, max difference **0** ([report](docs/parity-results.md)) |
-| Tests | **235**: 163 pytest + 72 dbt data tests |
-| CI on a PR (lint, tests, metric-view drift check, full BigQuery build, cleanup) | **100 s** |
-| Cost cap | 1 GB per query, checked before running on both warehouses |
+| Tests | **243**: 171 pytest (including the KPI governance gate) + 72 dbt data tests |
+| CI on a PR: lint, tests, metric-view drift check, full BigQuery build, cleanup | about **100 s** |
+| Cost cap | 1 GB per query, checked before running, on both warehouses |
 
-Numbers are from 2026-12-07/08. v1.0 numbers and their sources are in
-[claude-log](docs/claude-log.md#numbers).
+## Benefits
 
-## How the same answer is guaranteed
-
-1. **One definition.** Each KPI lives only in `dbt/models/semantic/_semantic.yml`, marked
-   `certified` with an owner.
-2. **One project, two warehouses.** Portable SQL macros (`dbt/macros/portable.sql`) make
-   the same models build on BigQuery and Databricks. Databricks reads a pinned snapshot of
-   the same source.
-3. **Generated, not copied.** `make metric-views` turns the semantic layer into Unity
-   Catalog Metric Views. CI fails if they drift from `_semantic.yml`.
-4. **Proved, not assumed.** `make parity` compares every certified metric across BigQuery,
-   Databricks and the Metric Views (29/29, max difference 0). `make evals` asks Claude and
-   Genie the same 20 questions on each warehouse.
+| Benefit | How this repo delivers it |
+|---|---|
+| **One version of the truth** | Each KPI has exactly one definition. Claude, Genie and the dashboard can't disagree, because none holds its own copy |
+| **Accountable ownership** | Every KPI names its owner domain; CODEOWNERS routes every change to them; CI blocks unowned or uncertified metrics |
+| **Trustworthy AI answers** | The AI asks for metrics by name instead of writing revenue SQL from scratch. It's measured: 20/20 on each warehouse, with misses shown, not hidden |
+| **No lock-in to one warehouse** | The same dbt project and metrics run on BigQuery and Databricks; `DBT_TARGET` is the only switch |
+| **BI without re-modelling** | Databricks Metric Views are generated from the semantic layer, so BI and Genie get certified KPIs with no hand-built semantic model |
+| **Change is cheap and safe** | One reviewed edit updates every consumer; parity and evals prove nothing diverged |
+| **Cost and safety by default** | Every query is cost-checked against 1 GB, lookups are read-only, and destructive commands are blocked |
+| **Auditable** | Definitions, approvals, generated views and test results are all in git, with keyless CI (ADR [0003](docs/adr/0003-keyless-ci.md)) |
 
 ## What Claude Code did vs what I decided
 
@@ -141,6 +337,10 @@ DBT_TARGET=dbx claude "/thelook-analytics Which country had the highest revenue 
 Then: `make test`, `make parity`, `make evals` (`DBT_TARGET=dbx`, `ANALYST=genie`,
 `LIMIT=5`), `make docs`. In a brand-new GCP project, load FX rates first (see the `ingest`
 note in the `Makefile`).
+
+v1.0 (BigQuery only) is tagged
+[`v1.0.0`](https://github.com/Surendra-thota1640/thelook-claude-analytics/tree/v1.0.0); v2.0
+added Databricks ([roadmap](docs/roadmap-v2.md), [CHANGELOG](CHANGELOG.md)).
 
 ## Links
 
