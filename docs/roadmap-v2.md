@@ -80,3 +80,13 @@ Status: **M3 done** (2026-12-08).
   - dbt gets its Databricks token from the CLI and has bounded connection timeouts.
 
 Status: **M4 done** (2026-12-08).
+
+## M5: release v2.0.0
+
+- README rewritten for v2.0: architecture, results for both warehouses and Genie, how the
+  same answer is guaranteed, and a quick start for each warehouse.
+- `CHANGELOG.md` with the v2.0.0 release notes. Lessons learned and the Claude log have v2
+  sections.
+- Tag `v2.0.0` on `main` after this PR merges.
+
+Status: **M5 done** once the tag is pushed. v2.0 is then complete.

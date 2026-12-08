@@ -124,3 +124,34 @@
 | Tests | 94 pytest + 72 dbt data tests | `pytest`, `dbt ls --resource-type test` |
 | CI (PR) duration | 96 s | GitHub Actions run 47224446623 |
 | BigQuery per CI build | about 670 MB | `INFORMATION_SCHEMA.JOBS`, user `github-ci` |
+
+## v2.0 (2026-12-07 to 2026-12-08)
+
+Built in one Claude Code session in milestones, one PR each: M1 #11, M2 #13, M3 #14/#15,
+M4 #16, M5 (this release). See [roadmap-v2](roadmap-v2.md) for what each delivered.
+
+- **Me:** chose to evolve this repo into v2.0 rather than start a new one. I connected the
+  Databricks Free workspace and CLI, approved each action on it (replacing the bronze
+  tables, creating the Genie space, the eval spend), and merged every PR.
+- **Claude:** wrote the portable macros, the mirror, parity, the Metric View generator,
+  the dashboard and Genie definitions, the Databricks SQL tool and the eval changes. It
+  stopped before every destructive or billable step.
+- **Found along the way:**
+  - lifetime metrics drifted between warehouses until both read one pinned snapshot;
+  - Genie stores metric views under `data_sources.tables`;
+  - the eval could read its answer key (also in v1.0);
+  - dbt's own Databricks OAuth cache could expire and hang headless runs;
+  - the user's local settings had turned off the BigQuery MCP server.
+- **Got wrong:** eval stalls were first blamed on the network, and two questions were killed
+  as "hung". The cause was the Mac sleeping. One killed question cost a Databricks run its
+  20/20, so it was rerun with `caffeinate`.
+
+| v2.0 number | Value | Source |
+|---|---|---|
+| Parity | 29/29, max diff 0 | `docs/parity-results.md`, 2026-12-07 |
+| Claude evals | 20/20 BigQuery, 20/20 Databricks | `docs/eval-results.md`, `docs/eval-results-dbx.md`, 2026-12-08 |
+| Genie evals | 19/20 | `docs/eval-results-dbx-genie.md`, 2026-12-08 |
+| Claude cost per question | $0.21 BigQuery, $0.20 Databricks | `claude -p` JSON output |
+| BigQuery per question | 3.8 MB average, 7.8 MB max | `INFORMATION_SCHEMA.JOBS` |
+| Tests | 163 pytest + 72 dbt data tests | `pytest`, dbt manifest |
+| CI (PR) duration | 100 s | GitHub Actions, PR #16 |

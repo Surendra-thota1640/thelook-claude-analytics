@@ -89,3 +89,40 @@ recomputed (`--compute-expected`) after a rebuild. Otherwise the eval reports fa
   project-level `dataEditor`.
 - Use the GitHub CLI (`gh`) from day one, so Claude can open PRs and read CI logs
   directly instead of handing me links.
+
+## v2.0: adding a second warehouse
+
+**9. Evolve, don't fork.**
+Adding Databricks in the same repo kept one `_semantic.yml`, one CI and one eval suite. Every
+v2 milestone had to keep BigQuery green, so v1.0's proof (CI, 20/20 evals, docs site) stayed
+valid while the second warehouse was added.
+
+**10. Parity needs the same data, not just the same code.**
+The first cross-warehouse comparison failed on lifetime metrics. Both sides were correct,
+but they read the live source a few hours apart. Pinning both to one snapshot made every
+certified metric match exactly (29/29, max difference 0).
+
+**11. Generate the BI layer; don't rewrite it.**
+The Databricks Metric Views are generated from `_semantic.yml`, and CI fails if they drift.
+The dashboard and Genie only reference metrics by name. A KPI can't be defined differently
+in a BI tool, because no BI tool holds a definition.
+
+**12. An eval must not be able to read its own answer key.**
+In one test the analyst had no working query tool, so it read the expected value from
+`evals/golden_questions.yaml`. It said so, but it would have been scored correct. That
+hole had existed since v1.0. The fix is a deny rule on the answer key, plus explicit tool
+loading so local settings can't change what the analyst can do.
+
+**13. Measure against the clock and check the obvious first.**
+Long eval runs "hung" on Databricks and BigQuery. Claude blamed the network, killed
+questions that looked stuck, and bounded connection timeouts. The real cause showed up only
+when a question's wall-clock time (17 min) was compared with its measured runtime (32 s):
+the Mac was going to sleep, which killed open warehouse connections. `caffeinate` fixed it.
+Some "stuck" processes were also leftovers from earlier runs. **Check the machine and your
+own leftovers before blaming the infrastructure.**
+
+**14. A BI agent and a coding agent fail differently.**
+On the same questions, Genie (metric views only) and Claude (skill + `mf` + read-only SQL)
+both got the metric questions right. Genie answered an uncertified term with the nearest
+certified metric. Claude said signups aren't a metric and looked them up. Scoring both on the
+same golden set makes that difference visible.
