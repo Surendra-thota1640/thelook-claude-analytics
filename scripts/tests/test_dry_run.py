@@ -99,3 +99,62 @@ def test_reads_mf_explain_output_from_stdin(monkeypatch: pytest.MonkeyPatch) -> 
 )
 def test_human_bytes(n: int, expected: str) -> None:
     assert dry_run.human_bytes(n) == expected
+
+
+# --------------------------------------------------------------------------- Databricks (dbx)
+
+PLAN = """== Optimized Logical Plan ==
+Aggregate [country#1], [country#1, sum(x#2) AS s#3], Statistics(sizeInBytes=10.0 KiB, ColumnStat: N/A)
++- Join Inner, (a#4 = b#5), Statistics(sizeInBytes=20.0 MiB, ColumnStat: N/A)
+   :- Relation workspace.thelook_dev_gold.fct_order_items[a#4] parquet, Statistics(sizeInBytes=13.8 MiB)
+   +- Relation workspace.thelook_dev_gold.dim_customers[b#5] parquet, Statistics(sizeInBytes=2.0 MiB, ColumnStat: N/A)
+   +- Relation workspace.thelook_dev_gold.dim_customers[b#9] parquet, Statistics(sizeInBytes=2.0 MiB, ColumnStat: N/A)
+
+== Physical Plan ==
+PhotonScan parquet workspace.thelook_dev_gold.big Statistics(sizeInBytes=99.0 GiB)
+"""
+
+
+def test_explain_size_sums_each_table_once() -> None:
+    total, tables = dry_run.explain_size(PLAN)
+    assert tables == {
+        "workspace.thelook_dev_gold.fct_order_items": int(13.8 * 2**20),
+        "workspace.thelook_dev_gold.dim_customers": 2 * 2**20,
+    }
+    assert total == sum(tables.values())  # the physical plan and repeated scans are ignored
+
+
+def test_explain_size_reports_planning_error() -> None:
+    with pytest.raises(dry_run.InvalidQueryError, match="UNRESOLVED_COLUMN"):
+        dry_run.explain_size("Error occurred during query planning: \n[UNRESOLVED_COLUMN] `nope`\n'Project")
+
+
+def _dbx(plan: str) -> MagicMock:
+    dbx = MagicMock()
+    dbx.query.return_value = (["plan"], [[part] for part in plan.split("\n\n")])  # a plan may span rows
+    return dbx
+
+
+def test_dbx_target_uses_explain_cost(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    f = tmp_path / "q.sql"
+    f.write_text("select country from workspace.thelook_dev_gold.fct_order_items")
+    dbx = _dbx(PLAN)
+    assert dry_run.main([str(f), "--target", "dbx"], dbx=dbx) == dry_run.EXIT_OK
+    assert dbx.query.call_args.args[0].startswith("EXPLAIN COST select country")
+    out = capsys.readouterr().out
+    assert "reads workspace.thelook_dev_gold.dim_customers: 2.10 MB" in out
+    assert "OK: within budget" in out
+
+
+def test_dbx_target_over_budget_and_invalid(tmp_path: Path) -> None:
+    f = tmp_path / "q.sql"
+    f.write_text("select 1")
+    assert dry_run.main([str(f), "--target", "dbx", "--max-bytes", "1000"], dbx=_dbx(PLAN)) == dry_run.EXIT_OVER_BUDGET
+    bad = _dbx("Error occurred during query planning: \n\n[PARSE_SYNTAX_ERROR] x")
+    assert dry_run.main([str(f), "--target", "dbx"], dbx=bad) == dry_run.EXIT_INVALID
+
+
+def test_show_target(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setenv("DBT_TARGET", "dbx")
+    assert dry_run.main(["--show-target"]) == dry_run.EXIT_OK
+    assert "Warehouse: Databricks (DBT_TARGET=dbx)" in capsys.readouterr().out

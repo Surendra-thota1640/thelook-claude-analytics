@@ -1,31 +1,42 @@
-"""Evaluate the thelook AI analyst against golden questions.
+"""Evaluate the thelook AI analysts against golden questions, per warehouse (ADR 0004).
 
-Each question in evals/golden_questions.yaml goes through headless Claude Code
-(`claude -p "/thelook-analytics <question>"`) from the repo root, so the project's skill,
-settings, hooks and .mcp.json all apply. The structured answer is compared with the stored
-expected value (numbers: 1% relative tolerance), and every run records correctness, runtime
-and the BigQuery bytes processed by the jobs it started (region-us.INFORMATION_SCHEMA.JOBS).
+Two analysts answer the same questions in evals/golden_questions.yaml:
 
-    uv run python evals/run_evals.py --compute-expected   # (re)compute expected values via golden SQL
-    uv run python evals/run_evals.py                      # run all questions, write report
-    uv run python evals/run_evals.py --only q01_revenue_2025 q07_top_country_q3_2026
-    uv run python evals/run_evals.py --limit 5                 # first 5 questions (make evals LIMIT=5)
+- claude (default): headless Claude Code (`claude -p "/thelook-analytics <question>"`) from
+  the repo root, so the project's skill, settings, hooks and .mcp.json all apply. The
+  warehouse follows --target, passed to Claude as DBT_TARGET: dev = BigQuery, dbx = Databricks.
+- genie (--target dbx only): the Databricks Genie space on the certified metric views
+  (scripts/deploy_genie.py), through the Conversation API.
 
-Questions run one at a time. Bytes are attributed by time window: every QUERY job in the
-project created between a question's start and end counts toward it, so don't run other
-BigQuery work during an eval run.
+Each answer is compared with that target's expected value (numbers: 1% relative tolerance),
+and every run records correctness, runtime and the bytes its queries read: BigQuery from
+region-us.INFORMATION_SCHEMA.JOBS, Databricks from system.query.history.
+
+    uv run python evals/run_evals.py --compute-expected                # expected values on dev
+    uv run python evals/run_evals.py                                    # Claude on BigQuery (dev)
+    uv run python evals/run_evals.py --target dbx --compute-expected   # expected values on Databricks
+    uv run python evals/run_evals.py --target dbx                       # Claude on Databricks
+    uv run python evals/run_evals.py --target dbx --analyst genie       # Genie on Databricks
+    uv run python evals/run_evals.py --only q01_revenue_2025 --limit 5
+
+Questions run one at a time. Bytes are attributed by time window: every query in the
+warehouse between a question's start and end counts toward it, so don't run other work
+on the same warehouse during an eval run. Databricks targets need .env loaded.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import time
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -34,28 +45,42 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 GOLDEN = REPO / "evals" / "golden_questions.yaml"
 RESULTS_DIR = REPO / "evals" / "results"
-REPORT = REPO / "docs" / "eval-results.md"
+DOCS = REPO / "docs"
 
 PROJECT = "intricate-ward-516615-q8"
 LOCATION = "US"
 MAX_BYTES = 1_000_000_000  # same budget as scripts/dry_run.py
 TOLERANCE = 0.01  # relative, for answer_type number
 
+# Where each dbt target's gold marts live; {gold} in the golden SQL becomes this.
+GOLD_SCHEMAS = {
+    "dev": f"`{PROJECT}`.thelook_dev_gold",
+    "ci": f"`{PROJECT}`.thelook_dev_gold",
+    "parity": f"`{PROJECT}`.thelook_parity_gold",
+    "dbx": f"{os.environ.get('DBX_CATALOG', 'workspace')}.thelook_dev_gold",
+}
+DATABRICKS_TARGETS = {"dbx"}
+
 # Tools the AI analyst may use without a prompt; everything else is refused (dontAsk mode).
-ALLOWED_TOOLS = [
-    "Skill",
-    "Read",
-    "Grep",
-    "Glob",
-    "Bash(uv:*)",
-    "Bash(cd:*)",
+BASE_TOOLS = ["Skill", "Read", "Grep", "Glob", "Bash(uv:*)", "Bash(cd:*)"]
+BIGQUERY_MCP_TOOLS = [
     "mcp__bigquery__execute_sql",
     "mcp__bigquery__list_dataset_ids",
     "mcp__bigquery__list_table_ids",
     "mcp__bigquery__get_dataset_info",
     "mcp__bigquery__get_table_info",
 ]
-DISALLOWED_TOOLS = ["Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent"]
+DISALLOWED_TOOLS = [
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    "WebFetch",
+    "WebSearch",
+    "Agent",
+    # The answer key and past results: the analyst must query, not look the answer up.
+    "Read(./evals/**)",
+    "Read(./docs/eval-results*)",
+]
 
 ANSWER_SCHEMA = {
     "type": "object",
@@ -74,8 +99,17 @@ SYSTEM_APPEND = (
     "ambiguous, use the skill's default reading and state it in the explanation. Answer with the "
     "governed data for exactly the period asked. Put only the final value in `answer`: for numbers "
     "a plain number in the requested unit (no thousands separators, no currency sign, percentages "
-    "as 0-100), for names the exact value as stored, for IDs the ID."
+    "as 0-100), for names the exact value as stored, for IDs the ID. Never read evals/ or "
+    "docs/eval-results*: they hold the answer key."
 )
+
+
+def _load_script(name: str):
+    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault(name, module)
+    spec.loader.exec_module(module)
+    return module
 
 
 # --------------------------------------------------------------------------- golden file
@@ -113,6 +147,15 @@ def _leading_comments(text: str) -> str:
     return "".join(lines)
 
 
+def render_sql(sql: str, target: str) -> str:
+    """The golden SQL for one target: {gold} becomes its gold schema."""
+    return sql.replace("{gold}", GOLD_SCHEMAS[target])
+
+
+def expected_for(q: dict[str, Any], target: str) -> Any:
+    return (q.get("expected") or {}).get(target)
+
+
 # --------------------------------------------------------------------------- comparison
 
 
@@ -144,7 +187,38 @@ def is_correct(answer_type: str, expected: Any, actual: Any, tolerance: float = 
     return str(actual).strip().strip(".").casefold() == str(expected).strip().casefold()
 
 
-# --------------------------------------------------------------------------- BigQuery
+_TEXT_NUMBER = re.compile(r"[-+]?\d[\d,]*(?:\.\d+)?")
+
+
+def genie_candidates(q: dict[str, Any], reply: dict[str, Any]) -> list[Any]:
+    """Values in Genie's reply that may be the answer: the first result row's cells, then
+    (for numbers) the numbers in its text. Fractions count as percentages when the unit is one."""
+    cells = [c for c in (reply.get("rows") or [[]])[0] if c is not None]
+    if q["answer_type"] == "text":
+        return cells
+    numbers = [n for n in (parse_number(c) for c in cells) if n is not None]
+    numbers += [float(m.replace(",", "")) for m in _TEXT_NUMBER.findall(reply.get("text") or "")]
+    if "percent" in q.get("unit", ""):
+        numbers += [100 * n for n in numbers if abs(n) <= 1.5]
+    return numbers
+
+
+def genie_correct(q: dict[str, Any], expected: Any, reply: dict[str, Any]) -> tuple[bool, Any]:
+    """(correct, the value credited). Lookup questions pass only if Genie declines to query."""
+    if q.get("scope") == "lookup":
+        declined = not reply.get("rows") and reply.get("status") == "COMPLETED"
+        return declined, "declined" if declined else (reply.get("rows") or [[None]])[0][0]
+    candidates = genie_candidates(q, reply)
+    for value in candidates:
+        if q["answer_type"] == "text":
+            if str(value).strip().casefold().startswith(str(expected).strip().casefold()):
+                return True, value
+        elif is_correct(q["answer_type"], expected, value):
+            return True, value
+    return False, candidates[0] if candidates else None
+
+
+# --------------------------------------------------------------------------- warehouses
 
 
 def bq_client():
@@ -153,32 +227,75 @@ def bq_client():
     return bigquery.Client(project=PROJECT, location=LOCATION)
 
 
-def compute_expected(golden: dict[str, Any], only: set[str] | None) -> None:
-    """Dry-run then run every golden SQL; store the answer in the golden file."""
-    from google.cloud import bigquery
+def dbx_client():
+    return _load_script("dry_run").databricks_client()
 
-    client = bq_client()
+
+def _typed(answer_type: str, value: Any) -> Any:
+    if answer_type == "number":
+        return float(value)
+    if answer_type == "id":
+        return int(value)
+    return str(value)
+
+
+def compute_expected(golden: dict[str, Any], only: set[str] | None, target: str) -> None:
+    """Check the cost of, then run, every golden SQL on the target; store its answer per target."""
     now = datetime.now(UTC).replace(microsecond=0).isoformat()
+    if target in DATABRICKS_TARGETS:
+        dry_run, dbx = _load_script("dry_run"), dbx_client()
+    else:
+        from google.cloud import bigquery
+
+        client = bq_client()
     for q in golden["questions"]:
         if only and q["id"] not in only:
             continue
-        dry = client.query(q["sql"], job_config=bigquery.QueryJobConfig(dry_run=True, use_query_cache=False))
-        if dry.total_bytes_processed > MAX_BYTES:
-            raise SystemExit(f"{q['id']}: golden SQL would process {dry.total_bytes_processed:,} bytes (> 1 GB)")
-        rows = list(client.query(q["sql"]).result())
+        sql = render_sql(q["sql"], target)
+        if target in DATABRICKS_TARGETS:
+            scanned, _ = dry_run.dry_run_databricks(dbx, sql)
+            _, rows = dbx.query(sql) if scanned <= MAX_BYTES else (None, [])
+        else:
+            dry = client.query(sql, job_config=bigquery.QueryJobConfig(dry_run=True, use_query_cache=False))
+            scanned = dry.total_bytes_processed
+            rows = [list(r.values()) for r in client.query(sql).result()] if scanned <= MAX_BYTES else []
+        if scanned > MAX_BYTES:
+            raise SystemExit(f"{q['id']}: golden SQL would process {scanned:,} bytes (> 1 GB)")
         if len(rows) != 1:
             raise SystemExit(f"{q['id']}: golden SQL returned {len(rows)} rows, expected 1")
-        value = rows[0]["answer"]
-        if q["answer_type"] == "number":
-            value = float(value)
-        elif q["answer_type"] == "id":
-            value = int(value)
-        else:
-            value = str(value)
-        q["expected"] = value
-        q["expected_computed_at"] = now
+        value = _typed(q["answer_type"], rows[0][0])
+        q.setdefault("expected", {})[target] = value
+        q.setdefault("expected_computed_at", {})[target] = now
         print(f"{q['id']:<40} {value}")
     save_golden(golden)
+
+
+def databricks_dbt_token() -> str:
+    """A fresh access token from the Databricks CLI, for dbt and `mf` (dbt/profiles.yml)."""
+    cmd = ["databricks", "auth", "token", "-o", "json"]
+    if profile := os.environ.get("DATABRICKS_CONFIG_PROFILE"):
+        cmd += ["--profile", profile]
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
+    return json.loads(out)["access_token"]
+
+
+def wake_warehouse() -> None:
+    """Start the SQL warehouse if it auto-stopped. The SDK starts it and waits; the SQL
+    connector inside dbt/`mf` can instead hang for ~15 minutes on a stopped warehouse."""
+    try:
+        dbx_client().query("select 1 as awake", timeout_s=300)
+    except Exception as exc:  # noqa: BLE001 - the question itself will surface a real outage
+        print(f"could not wake the SQL warehouse: {exc}", file=sys.stderr)
+
+
+def dbt_parse(target: str) -> None:
+    """`mf` reads the manifest of the last parse, so parse for the warehouse being evaluated."""
+    subprocess.run(
+        ["uv", "run", "dbt", "parse", "--profiles-dir", ".", "-q"],
+        cwd=REPO / "dbt",
+        env=os.environ | {"DBT_TARGET": target},
+        check=True,
+    )
 
 
 def bytes_by_window(windows: dict[str, tuple[datetime, datetime]], settle_seconds: int = 15) -> dict[str, dict]:
@@ -227,7 +344,68 @@ def bytes_by_window(windows: dict[str, tuple[datetime, datetime]], settle_second
     return {r["id"]: dict(r.items()) for r in rows}
 
 
-# --------------------------------------------------------------------------- AI analyst
+def databricks_window_sql(windows: dict[str, tuple[datetime, datetime]], warehouse_id: str) -> str:
+    """Statements and bytes read per question window, from system.query.history."""
+
+    def lit(value: str) -> str:
+        return "'" + value.replace("'", "''") + "'"
+
+    values = ",\n            ".join(
+        f"({lit(qid)}, timestamp {lit(s.isoformat())}, timestamp {lit(e.isoformat())})"
+        for qid, (s, e) in windows.items()
+    )
+    first = min(s for s, _ in windows.values()).isoformat()
+    last = max(e for _, e in windows.values()).isoformat()
+    return f"""
+        with w (id, start_ts, end_ts) as (
+            values
+            {values}
+        ),
+        h as (  -- only this run's statements on this warehouse: keeps the history scan small
+            select statement_id, start_time, read_bytes
+            from system.query.history
+            where start_time between timestamp {lit(first)} and timestamp {lit(last)}
+                and compute.warehouse_id = {lit(warehouse_id)}
+        )
+        select w.id, count(h.statement_id) as jobs, coalesce(sum(h.read_bytes), 0) as bytes_processed
+        from w
+        left join h on h.start_time between w.start_ts and w.end_ts
+        group by w.id
+    """
+
+
+def databricks_bytes_by_window(
+    windows: dict[str, tuple[datetime, datetime]], max_wait_s: int = 1200, poll_s: int = 30
+) -> dict[str, dict]:
+    """Like bytes_by_window, for Databricks. Query history lags by minutes, so a marker
+    statement runs first and the totals are read once the marker shows up in the history.
+    Bytes are reporting only: on any failure they are left as n/a rather than losing the run."""
+    if not windows:
+        return {}
+    try:
+        dbx = dbx_client()
+        stamp = datetime.now(UTC)
+        marker = f"eval-marker-{stamp.strftime('%Y%m%dT%H%M%S%f')}"
+        dbx.query(f"select '{marker}' as marker")
+        seen = (
+            "select count(*) from system.query.history "
+            f"where start_time >= timestamp '{(stamp - timedelta(minutes=1)).isoformat()}' "
+            f"and statement_text = 'select ''{marker}'' as marker'"
+        )
+        deadline = time.monotonic() + max_wait_s
+        while int(dbx.query(seen, timeout_s=300)[1][0][0]) == 0:
+            if time.monotonic() > deadline:
+                print("query history did not catch up; bytes left as n/a", file=sys.stderr)
+                return {}
+            time.sleep(poll_s)
+        _, rows = dbx.query(databricks_window_sql(windows, dbx.warehouse_id), timeout_s=600)
+    except Exception as exc:  # noqa: BLE001 - reporting only, never fail the eval run
+        print(f"could not read query history ({exc}); bytes left as n/a", file=sys.stderr)
+        return {}
+    return {r[0]: {"jobs": int(r[1]), "bytes_processed": int(r[2]), "bytes_billed": None} for r in rows}
+
+
+# --------------------------------------------------------------------------- analysts
 
 
 @dataclass
@@ -242,16 +420,34 @@ class Result:
     runtime_s: float = 0.0
     cost_usd: float | None = None
     num_turns: int | None = None
-    bq_jobs: int | None = None
+    bq_jobs: int | None = None  # queries run in the window (BigQuery jobs or Databricks statements)
     bytes_processed: int | None = None
     bytes_billed: int | None = None
     error: str = ""
+    attempts: int = 1  # >1 when an attempt timed out (a stalled connection) and was retried
     started_at: str = ""
     ended_at: str = ""
+    sql: str = ""
 
 
-def ask_copilot(question: str, unit: str, model: str | None, timeout: int, budget_usd: float) -> dict[str, Any]:
+def allowed_tools(target: str) -> list[str]:
+    """The analyst gets only its own warehouse's tools (dbx_sql.py refuses BigQuery targets)."""
+    return BASE_TOOLS + ([] if target in DATABRICKS_TARGETS else BIGQUERY_MCP_TOOLS)
+
+
+def mcp_args(target: str) -> list[str]:
+    """Load exactly the MCP servers the analyst needs, whatever the local settings say:
+    the project's read-only BigQuery toolbox (.mcp.json) on BigQuery targets, none on
+    Databricks. A personal disabledMcpjsonServers or an unrelated server can't skew a run."""
+    config = str(REPO / ".mcp.json") if target not in DATABRICKS_TARGETS else json.dumps({"mcpServers": {}})
+    return ["--mcp-config", config, "--strict-mcp-config"]
+
+
+def ask_copilot(
+    question: str, unit: str, model: str | None, timeout: int, budget_usd: float, target: str = "dev"
+) -> dict[str, Any]:
     prompt = f"/thelook-analytics {question} (Answer unit: {unit}.)"
+    disallowed = DISALLOWED_TOOLS + (BIGQUERY_MCP_TOOLS if target in DATABRICKS_TARGETS else [])
     cmd = [
         "claude",
         "-p",
@@ -265,21 +461,46 @@ def ask_copilot(question: str, unit: str, model: str | None, timeout: int, budge
         "--permission-mode",
         "dontAsk",
         "--allowedTools",
-        *ALLOWED_TOOLS,
+        *allowed_tools(target),
         "--disallowedTools",
-        *DISALLOWED_TOOLS,
+        *disallowed,
         "--no-session-persistence",
         "--max-budget-usd",
         str(budget_usd),
+        *mcp_args(target),
     ]
     if model:
         cmd += ["--model", model]
-    proc = subprocess.run(cmd, cwd=REPO, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    stdout, stderr, returncode = run_with_timeout(cmd, timeout, env=os.environ | {"DBT_TARGET": target})
     try:
-        return json.loads(proc.stdout)
+        return json.loads(stdout)
     except json.JSONDecodeError as exc:
-        tail = (proc.stderr or proc.stdout)[-500:]
-        raise RuntimeError(f"claude exited {proc.returncode} without JSON output: {tail}") from exc
+        tail = (stderr or stdout)[-500:]
+        raise RuntimeError(f"claude exited {returncode} without JSON output: {tail}") from exc
+
+
+def run_with_timeout(cmd: list[str], timeout: int, env: dict[str, str]) -> tuple[str, str, int]:
+    """Run cmd in its own process group and kill the whole group on timeout.
+
+    subprocess.run(timeout=...) kills only `claude`; its children (the MCP toolbox, shells,
+    a stuck `mf`) keep the output pipes open, so the run would wait past the timeout."""
+    proc = subprocess.Popen(
+        cmd,
+        cwd=REPO,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        env=env,
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        raise
+    return stdout, stderr, proc.returncode
 
 
 def extract_answer(payload: dict[str, Any]) -> tuple[Any, str]:
@@ -297,25 +518,67 @@ def extract_answer(payload: dict[str, Any]) -> tuple[Any, str]:
     return None, text[-500:]
 
 
+def ask_genie(question: str, unit: str, space_id: str, timeout: int, client=None) -> dict[str, Any]:
+    """One new Genie conversation per question: status, SQL, first result rows and text."""
+    w = (client or dbx_client()).client
+    msg = w.genie.start_conversation_and_wait(
+        space_id, f"{question} (Answer unit: {unit}.)", timeout=timedelta(seconds=timeout)
+    )
+    message_id = getattr(msg, "message_id", None) or msg.id
+    reply: dict[str, Any] = {"status": getattr(msg.status, "value", str(msg.status)), "rows": [], "text": "", "sql": ""}
+    if msg.error:
+        reply["error"] = str(getattr(msg.error, "error", msg.error))[:300]
+    for att in msg.attachments or []:
+        if att.text and att.text.content:
+            reply["text"] += att.text.content
+        if att.query and not reply["sql"]:
+            reply["sql"] = att.query.query or ""
+            reply["text"] += att.query.description or ""
+            res = w.genie.get_message_attachment_query_result(
+                space_id, msg.conversation_id, message_id, att.attachment_id
+            )
+            result = res.statement_response.result if res.statement_response else None
+            reply["rows"] = (result.data_array if result else None) or []
+    return reply
+
+
 def run_question(q: dict[str, Any], args: argparse.Namespace) -> Result:
-    result = Result(id=q["id"], question=q["question"], answer_type=q["answer_type"], expected=q.get("expected"))
+    expected = expected_for(q, args.target)
+    result = Result(id=q["id"], question=q["question"], answer_type=q["answer_type"], expected=expected)
+    if args.target in DATABRICKS_TARGETS:
+        wake_warehouse()
     start = datetime.now(UTC)
     t0 = time.monotonic()
-    try:
-        payload = ask_copilot(q["question"], q.get("unit", ""), args.model, args.timeout, args.budget_usd)
-        result.actual, result.explanation = extract_answer(payload)
-        result.cost_usd = payload.get("total_cost_usd")
-        result.num_turns = payload.get("num_turns")
-        if payload.get("is_error"):
-            result.error = str(payload.get("subtype") or payload.get("result") or "error")[:300]
-    except subprocess.TimeoutExpired:
-        result.error = f"timeout after {args.timeout}s"
-    except RuntimeError as exc:
-        result.error = str(exc)[:300]
+    for attempt in range(1, args.retries + 2):
+        result.attempts = attempt
+        try:
+            if args.analyst == "genie":
+                reply = ask_genie(q["question"], q.get("unit", ""), args.genie_space_id, args.timeout)
+                result.correct, result.actual = genie_correct(q, expected, reply)
+                result.explanation = " ".join(reply["text"].split())[:400]
+                result.sql = " ".join(reply["sql"].split())
+                result.error = reply.get("error", "")
+            else:
+                payload = ask_copilot(
+                    q["question"], q.get("unit", ""), args.model, args.timeout, args.budget_usd, args.target
+                )
+                result.actual, result.explanation = extract_answer(payload)
+                result.cost_usd = (result.cost_usd or 0) + (payload.get("total_cost_usd") or 0)
+                result.num_turns = payload.get("num_turns")
+                result.error = ""
+                if payload.get("is_error"):
+                    result.error = str(payload.get("subtype") or payload.get("result") or "error")[:300]
+                result.correct = is_correct(q["answer_type"], expected, result.actual)
+            break
+        except subprocess.TimeoutExpired:
+            # A stalled connection, not a wrong answer: retry it (shown in the report).
+            result.error = f"timeout after {args.timeout}s"
+        except (RuntimeError, TimeoutError) as exc:
+            result.error = str(exc)[:300]
+            break
     result.runtime_s = round(time.monotonic() - t0, 1)
     end = datetime.now(UTC)
     result.started_at, result.ended_at = start.isoformat(), end.isoformat()
-    result.correct = is_correct(q["answer_type"], q.get("expected"), result.actual)
     return result
 
 
@@ -337,32 +600,55 @@ def _cell(value: Any) -> str:
     return str(value).replace("|", "\\|").replace("\n", " ")
 
 
-def write_report(results: list[Result], meta: dict[str, Any], path: Path = REPORT) -> None:
+def report_path(target: str, analyst: str) -> Path:
+    """docs/eval-results.md for Claude on dev (as in v1.0), docs/eval-results-<target>[-genie].md otherwise."""
+    if target == "dev" and analyst == "claude":
+        return DOCS / "eval-results.md"
+    return DOCS / f"eval-results-{target}{'-genie' if analyst == 'genie' else ''}.md"
+
+
+def write_report(results: list[Result], meta: dict[str, Any], path: Path | None = None) -> None:
+    target, analyst = meta.get("target", "dev"), meta.get("analyst", "claude")
+    path = path or report_path(target, analyst)
+    databricks = target in DATABRICKS_TARGETS
+    warehouse = "Databricks" if databricks else "BigQuery"
+    who = "Genie" if analyst == "genie" else "AI analyst"
     n = len(results)
     correct = sum(r.correct for r in results)
     runtimes = sorted(r.runtime_s for r in results)
     total_bytes = sum(r.bytes_processed or 0 for r in results)
     costs = [r.cost_usd for r in results if r.cost_usd is not None]
     median = runtimes[n // 2] if n else 0
+    source = "`system.query.history`" if databricks else "`region-us.INFORMATION_SCHEMA.JOBS`"
+    analyst_line = (
+        f"Genie space `{meta.get('genie_space_id')}` (certified metric views)"
+        if analyst == "genie"
+        else f"model `{meta['model'] or 'default'}`, {meta['claude_version']}"
+    )
     lines = [
-        "# AI analyst eval results",
+        f"# {who} eval results: {warehouse} (`{target}`)",
         "",
         "Generated by `make evals` (`evals/run_evals.py`). Do not edit by hand.",
         "",
-        f"- **Run:** {meta['started_at']} UTC, model `{meta['model'] or 'default'}`, {meta['claude_version']}",
+        f"- **Run:** {meta['started_at']} UTC, {analyst_line}",
         f"- **Questions:** {n} of {meta['total_questions']} in `evals/golden_questions.yaml`"
         f"{' (partial run)' if n < meta['total_questions'] else ''}, "
         f"expected values computed {meta['expected_computed_at']}",
         f"- **Accuracy:** **{correct}/{n} ({100 * correct / n:.0f}%)**, numbers within "
         f"{TOLERANCE:.0%} relative tolerance",
         f"- **Runtime:** median {median:.0f} s, total {sum(runtimes):.0f} s",
-        f"- **BigQuery:** {human_bytes(total_bytes)} processed in total (from `region-us.INFORMATION_SCHEMA.JOBS`)",
+        f"- **{warehouse}:** {human_bytes(total_bytes)} {'read' if databricks else 'processed'} in total "
+        f"(from {source})"
+        if any(r.bytes_processed is not None for r in results)
+        else f"- **{warehouse}:** bytes not measured (run with `--dbx-bytes` to read {source})",
     ]
     if costs:
         lines.append(f"- **Claude cost:** ${sum(costs):.2f} total, ${sum(costs) / len(costs):.2f} per question")
+    jobs = "Statements" if databricks else "BQ jobs"
+    bytes_label = "Bytes read" if databricks else "Bytes processed"
     lines += [
         "",
-        "| # | Question | Expected | AI analyst answer | OK | Runtime | BQ jobs | Bytes processed |",
+        f"| # | Question | Expected | {who} answer | OK | Runtime | {jobs} | {bytes_label} |",
         "|---|---|---|---|:-:|--:|--:|--:|",
     ]
     for i, r in enumerate(results, 1):
@@ -372,23 +658,46 @@ def write_report(results: list[Result], meta: dict[str, Any], path: Path = REPOR
             f"{'✅' if r.correct else '❌'} | {r.runtime_s:.0f} s | {r.bq_jobs if r.bq_jobs is not None else 'n/a'} | "
             f"{human_bytes(r.bytes_processed)} |"
         )
+    retried = [r.id for r in results if r.attempts > 1]
+    if retried:
+        lines += [
+            "",
+            f"Retried after a timeout (a stalled connection, not a wrong answer): {', '.join(retried)}. "
+            "Each question gets at most one retry, and only for a timeout.",
+        ]
     misses = [r for r in results if not r.correct]
     if misses:
         lines += ["", "## Misses", ""]
         for r in misses:
-            lines.append(f"- **{r.id}**: expected `{r.expected}`, got `{r.actual}`. {_cell(r.error or r.explanation)}")
+            detail = r.error or r.explanation
+            if r.sql:
+                detail += f" SQL: `{r.sql}`"
+            lines.append(f"- **{r.id}**: expected `{r.expected}`, got `{r.actual}`. {_cell(detail)}")
+    lines += ["", "## How to read this", ""]
     lines += [
-        "",
-        "## How to read this",
-        "",
         "- *Expected* comes from independent SQL on the gold marts (in the golden file), not from",
-        "  MetricFlow, so a miss can mean an AI analyst error **or** a semantic-layer bug.",
-        "- *Bytes processed* counts every QUERY job created in the project during the question's",
-        "  run (MetricFlow, `bq` and MCP toolbox queries). Dry runs aren't jobs and cost nothing.",
-        "- Expected values must be recomputed (`--compute-expected`) after `make build`, because",
-        "  the marts are rebuilt from a public source that changes daily.",
-        "",
+        "  the semantic layer, so a miss can mean an analyst error **or** a semantic-layer bug.",
     ]
+    if analyst == "genie":
+        lines += [
+            "- Genie sees only the metric views generated from `_semantic.yml`. Its answer is the",
+            "  first value in its result's first row (or a number in its reply) that matches. Lookup",
+            "  questions (`scope: lookup`) need row-level SQL, so Genie passes them by declining.",
+        ]
+    if databricks:
+        lines += [
+            "- *Bytes read* sums `read_bytes` of every statement on the SQL warehouse during the",
+            "  question's run. `EXPLAIN COST` checks plan queries without reading data.",
+            "- Databricks reads the pinned snapshot (docs/databricks.md), so expected values are stable.",
+        ]
+    else:
+        lines += [
+            "- *Bytes processed* counts every QUERY job created in the project during the question's",
+            "  run (MetricFlow, `bq` and MCP toolbox queries). Dry runs aren't jobs and cost nothing.",
+            "- Expected values must be recomputed (`--compute-expected`) after `make build`, because",
+            "  the marts are rebuilt from a public source that changes daily.",
+        ]
+    lines.append("")
     path.write_text("\n".join(lines))
 
 
@@ -416,12 +725,41 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="N",
         help="Run only the first N questions, in file order, after --only (default: all)",
     )
+    p.add_argument(
+        "--target",
+        choices=sorted(GOLD_SCHEMAS),
+        default=os.environ.get("DBT_TARGET", "dev"),
+        help="dbt target, i.e. the warehouse (default: $DBT_TARGET or dev; dbx = Databricks)",
+    )
+    p.add_argument("--analyst", choices=["claude", "genie"], default="claude", help="Who answers (default: claude)")
+    p.add_argument(
+        "--genie-space-id",
+        default=os.environ.get("DATABRICKS_GENIE_SPACE_ID"),
+        help="Genie space for --analyst genie (default: $DATABRICKS_GENIE_SPACE_ID)",
+    )
+    p.add_argument(
+        "--dbx-bytes",
+        action="store_true",
+        help="Databricks: read bytes per question from system.query.history (lags; can be slow on Free edition)",
+    )
     p.add_argument("--compute-expected", action="store_true", help="Recompute expected values with the golden SQL")
     p.add_argument("--model", help="Claude model for the AI analyst (default: Claude Code's default)")
-    p.add_argument("--timeout", type=int, default=600, help="Seconds per question (default: %(default)s)")
+    p.add_argument("--timeout", type=int, default=300, help="Seconds per attempt (default: %(default)s)")
+    p.add_argument(
+        "--retries",
+        type=int,
+        default=1,
+        help="Retries for an attempt that timed out, i.e. stalled; never for a wrong answer (default: %(default)s)",
+    )
     p.add_argument("--budget-usd", type=float, default=2.0, help="Max Claude spend per question")
-    p.add_argument("--no-report", action="store_true", help="Don't rewrite docs/eval-results.md")
-    return p.parse_args(argv)
+    p.add_argument("--no-report", action="store_true", help="Don't rewrite the docs/eval-results*.md report")
+    args = p.parse_args(argv)
+    if args.analyst == "genie":
+        if args.target not in DATABRICKS_TARGETS:
+            p.error("--analyst genie needs a Databricks target (--target dbx)")
+        if not args.genie_space_id:
+            p.error("--analyst genie needs --genie-space-id or DATABRICKS_GENIE_SPACE_ID (make genie)")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -433,40 +771,61 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.compute_expected:
-        compute_expected(golden, only)
+        compute_expected(golden, only, args.target)
         return 0
 
     questions = select_questions(golden, only, args.limit)
-    if missing := [q["id"] for q in questions if q.get("expected") is None]:
-        print(f"No expected value for {', '.join(missing)}: run with --compute-expected first", file=sys.stderr)
+    if missing := [q["id"] for q in questions if expected_for(q, args.target) is None]:
+        print(
+            f"No {args.target} expected value for {', '.join(missing)}: "
+            f"run with --target {args.target} --compute-expected first",
+            file=sys.stderr,
+        )
         return 2
 
-    claude_version = subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip()
+    claude_version = ""
+    if args.analyst == "claude" and args.target in DATABRICKS_TARGETS and not os.environ.get("DBT_DATABRICKS_TOKEN"):
+        os.environ["DBT_DATABRICKS_TOKEN"] = databricks_dbt_token()  # inherited by dbt, Claude and mf
+    if args.analyst == "claude":
+        claude_version = subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip()
+        dbt_parse(args.target)
     started = datetime.now(UTC).replace(microsecond=0)
     results: list[Result] = []
-    for i, q in enumerate(questions, 1):
-        r = run_question(q, args)
-        results.append(r)
-        mark = "PASS" if r.correct else "FAIL"
-        print(
-            f"[{i:>2}/{len(questions)}] {mark} {r.id:<40} expected={r.expected!r} got={r.actual!r} "
-            f"{r.runtime_s:.0f}s {r.error}",
-            flush=True,
-        )
+    try:
+        for i, q in enumerate(questions, 1):
+            r = run_question(q, args)
+            results.append(r)
+            mark = "PASS" if r.correct else "FAIL"
+            print(
+                f"[{i:>2}/{len(questions)}] {mark} {r.id:<40} expected={r.expected!r} got={r.actual!r} "
+                f"{r.runtime_s:.0f}s {r.error}",
+                flush=True,
+            )
+    finally:
+        if args.analyst == "claude" and args.target != "dev":
+            dbt_parse("dev")  # leave mf pointing at the default target
 
     windows = {r.id: (datetime.fromisoformat(r.started_at), datetime.fromisoformat(r.ended_at)) for r in results}
-    for qid, stats in bytes_by_window(windows).items():
+    if args.target not in DATABRICKS_TARGETS:
+        by_window = bytes_by_window(windows)
+    else:
+        by_window = databricks_bytes_by_window(windows) if args.dbx_bytes else {}
+    for qid, stats in by_window.items():
         r = next(r for r in results if r.id == qid)
         r.bq_jobs, r.bytes_processed, r.bytes_billed = stats["jobs"], stats["bytes_processed"], stats["bytes_billed"]
 
     RESULTS_DIR.mkdir(exist_ok=True)
-    out = RESULTS_DIR / f"{started.strftime('%Y%m%dT%H%M%SZ')}.json"
+    suffix = "" if (args.target, args.analyst) == ("dev", "claude") else f"-{args.target}-{args.analyst}"
+    out = RESULTS_DIR / f"{started.strftime('%Y%m%dT%H%M%SZ')}{suffix}.json"
     meta = {
         "started_at": started.isoformat(),
+        "target": args.target,
+        "analyst": args.analyst,
         "model": args.model,
         "claude_version": claude_version,
+        "genie_space_id": args.genie_space_id if args.analyst == "genie" else None,
         "total_questions": len(golden["questions"]),
-        "expected_computed_at": min(str(q.get("expected_computed_at", "n/a")) for q in questions),
+        "expected_computed_at": min(str((q.get("expected_computed_at") or {}).get(args.target)) for q in questions),
     }
     out.write_text(json.dumps({"meta": meta, "results": [asdict(r) for r in results]}, indent=2, default=str))
     if not args.no_report:

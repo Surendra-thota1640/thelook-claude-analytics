@@ -2898,6 +2898,7 @@ dependencies = [
     { name = "dbx-mirror" },
     { name = "fx-loader" },
     { name = "google-cloud-bigquery" },
+    { name = "sqlglot" },
 ]
 
 [package.dev-dependencies]
@@ -2917,6 +2918,7 @@ requires-dist = [
     { name = "dbx-mirror", editable = "ingestion/dbx_mirror" },
     { name = "fx-loader", editable = "ingestion/fx_loader" },
     { name = "google-cloud-bigquery", specifier = ">=3.25" },
+    { name = "sqlglot", specifier = ">=30" },
 ]
 
 [package.metadata.requires-dev]

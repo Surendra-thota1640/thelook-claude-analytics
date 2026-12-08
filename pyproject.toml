@@ -9,6 +9,7 @@ dependencies = [
     "fx-loader",
     "dbx-mirror",
     "google-cloud-bigquery>=3.25",
+    "sqlglot>=30",
 ]
 
 [dependency-groups]

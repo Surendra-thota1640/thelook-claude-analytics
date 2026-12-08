@@ -109,8 +109,13 @@ limit 100
 ```
 ```bash
 uv run python scripts/dry_run.py /path/to/query.sql          # must print OK
-bq query --use_legacy_sql=false --format=pretty < /path/to/query.sql
 ```
+Then run it on the current warehouse:
+
+- **BigQuery** (`dev`): the BigQuery MCP `execute_sql` tool, with the SQL above.
+- **Databricks** (`dbx`): write the table as `workspace.thelook_dev_gold.fct_orders` and run
+  `uv run python scripts/dbx_sql.py /path/to/query.sql`. It allows one read-only query on
+  the gold marts or metric views, checks the cost, and returns at most 100 rows.
 ```
 order_id  customer_id  order_date  order_status  item_count  net_revenue_sek
 61063     48747        2026-11-23  Processing    2           7910.01

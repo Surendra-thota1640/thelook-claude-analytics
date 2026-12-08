@@ -9,6 +9,22 @@ Answer with **governed numbers**: MetricFlow metrics first, gold marts only for 
 lookups. Metric logic lives in `dbt/models/semantic/_semantic.yml` (ADR 0002). Never
 restate it in SQL.
 
+## Warehouse (check first)
+The same metrics run on BigQuery or Databricks (ADR 0004). `DBT_TARGET` picks the warehouse
+for `mf`, the dry-run and lookups. Check it once at the start, from the repo root:
+`uv run python scripts/dry_run.py --show-target`. Every dry run also prints it. If a tool
+call is refused, change the command (one plain `uv ...` command, no chaining); never answer
+from numbers in the docs or examples instead of a query.
+
+| `DBT_TARGET` | Warehouse | Gold marts | Lookup SQL runs with |
+|---|---|---|---|
+| `dev` (default), `ci`, `parity` | BigQuery | `` `intricate-ward-516615-q8.thelook_dev_gold`.<table> `` | BigQuery MCP `execute_sql` |
+| `dbx` | Databricks | `workspace.thelook_dev_gold.<table>` | `uv run python scripts/dbx_sql.py <file.sql>` |
+
+`mf query` and `scripts/dry_run.py` follow `DBT_TARGET` on their own: the commands are the
+same on both. If `mf` reports errors from the wrong warehouse, re-parse for the target:
+`cd dbt && uv run dbt parse --profiles-dir . -q`. Never use the other warehouse's tools.
+
 ## Golden rules
 1. **Only governed sources.** For aggregates (totals, counts, averages, rates, trends) use
    `mf query` with metrics from `reference/metrics.md`. For lists and lookups, use SQL on
@@ -16,7 +32,8 @@ restate it in SQL.
    `bigquery-public-data`.
 2. **Dry-run before running.** Every query goes through `scripts/dry_run.py` first
    (`mf ... --explain | uv run python ../scripts/dry_run.py -`, or a .sql file). If it
-   exceeds 1 GB, don't run it; narrow it instead.
+   exceeds 1 GB, don't run it; narrow it instead. On Databricks the estimate comes from
+   `EXPLAIN COST` (an upper bound), and `scripts/dbx_sql.py` repeats the check itself.
 3. **LIMIT 100.** Use `--limit 100` on `mf query` and `limit 100` in SQL. List columns
    explicitly and never use `SELECT *`.
 4. **Ask once if a term is ambiguous**, then proceed. One short question that offers the

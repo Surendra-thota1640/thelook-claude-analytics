@@ -5,6 +5,12 @@
 DBT_TARGET ?= dev
 export DBT_TARGET
 
+# Databricks: hand dbt a fresh token from the CLI (see dbt/profiles.yml, docs/databricks.md).
+ifeq ($(DBT_TARGET),dbx)
+DBT_DATABRICKS_TOKEN ?= $(shell databricks auth token $(if $(DATABRICKS_CONFIG_PROFILE),--profile $(DATABRICKS_CONFIG_PROFILE)) -o json 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin)['access_token'])" 2>/dev/null)
+export DBT_DATABRICKS_TOKEN
+endif
+
 setup:
 	uv sync --all-groups
 	uv run pre-commit install
@@ -81,11 +87,20 @@ toolbox: .tools/toolbox
 	chmod +x .tools/toolbox.download
 	mv .tools/toolbox.download .tools/toolbox
 
-# Golden-question evals of the analytics copilot (headless Claude Code + thelook-analytics
-# skill); writes docs/eval-results.md. `make evals LIMIT=5` runs only the first 5 questions.
-# After `make build`, recompute expected values first:
-# `uv run python evals/run_evals.py --compute-expected`.
+# Golden-question evals of the AI analysts, per warehouse (ADR 0004). DBT_TARGET picks the
+# warehouse; ANALYST=genie scores the Databricks Genie space instead of Claude.
+#   make evals                           Claude on BigQuery (dev)  -> docs/eval-results.md
+#   make evals DBT_TARGET=dbx            Claude on Databricks      -> docs/eval-results-dbx.md
+#   make evals DBT_TARGET=dbx ANALYST=genie   Genie on Databricks  -> docs/eval-results-dbx-genie.md
+# `make evals LIMIT=5` runs only the first 5 questions. After `make build`, recompute the
+# target's expected values: `uv run python evals/run_evals.py --target <t> --compute-expected`.
+# Databricks targets need .env loaded.
 LIMIT ?=
+ANALYST ?= claude
+
+# caffeinate (macOS) keeps the machine awake: sleep kills open warehouse connections, and a
+# run then stalls on dead sockets.
+CAFFEINATE := $(shell command -v caffeinate >/dev/null 2>&1 && echo caffeinate -i)
 
 evals: toolbox
-	uv run python evals/run_evals.py $(if $(LIMIT),--limit $(LIMIT))
+	$(CAFFEINATE) uv run python evals/run_evals.py --target $(DBT_TARGET) --analyst $(ANALYST) $(if $(LIMIT),--limit $(LIMIT))
