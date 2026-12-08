@@ -145,8 +145,23 @@ class Databricks:
         self.warehouse_id = warehouse_id
 
     def sql(self, statement: str, timeout_s: int = 900) -> None:
+        self._execute(statement, timeout_s)
+
+    def query(self, statement: str, row_limit: int | None = None, timeout_s: int = 900) -> tuple[list[str], list[list]]:
+        """Run a statement and return (column names, rows as lists of strings or None)."""
+        resp = self._execute(statement, timeout_s, row_limit)
+        columns = [c.name for c in resp.manifest.schema.columns] if resp.manifest and resp.manifest.schema else []
+        rows: list[list] = list((resp.result.data_array or []) if resp.result else [])
+        chunk = resp.result.next_chunk_index if resp.result else None
+        while chunk is not None:
+            part = self.client.statement_execution.get_statement_result_chunk_n(resp.statement_id, chunk)
+            rows += part.data_array or []
+            chunk = part.next_chunk_index
+        return columns, rows
+
+    def _execute(self, statement: str, timeout_s: int, row_limit: int | None = None):
         resp = self.client.statement_execution.execute_statement(
-            statement=statement, warehouse_id=self.warehouse_id, wait_timeout="30s"
+            statement=statement, warehouse_id=self.warehouse_id, wait_timeout="30s", row_limit=row_limit
         )
         deadline = time.monotonic() + timeout_s
         while resp.status and resp.status.state in (StatementState.PENDING, StatementState.RUNNING):
@@ -159,6 +174,7 @@ class Databricks:
         if state != StatementState.SUCCEEDED:
             error = resp.status.error.message if resp.status and resp.status.error else state
             raise RuntimeError(f"statement failed ({error}): {statement[:200]}")
+        return resp
 
     def upload(self, local: Path, remote: str) -> None:
         with local.open("rb") as f:

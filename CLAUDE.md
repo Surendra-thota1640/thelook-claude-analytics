@@ -56,7 +56,7 @@ make semantic # dbt parse + mf validate-configs (MetricFlow, checked against Big
 make ingest  # fx-loader: Frankfurter FX rates → thelook_bronze.fx_rates_raw
 make mirror  # dbx-mirror: snapshot thelook + FX rates → Databricks <catalog>.thelook_bronze
 make toolbox # install pinned MCP Toolbox (BigQuery MCP server in .mcp.json, read-only)
-make evals   # golden-question evals of the copilot via `claude -p` → docs/eval-results.md
+make evals   # golden-question evals via `claude -p` → docs/eval-results*.md (DBT_TARGET=dbx; ANALYST=genie)
 ```
 
 ## Metrics & ad-hoc SQL
@@ -65,4 +65,7 @@ make evals   # golden-question evals of the copilot via `claude -p` → docs/eva
   Never re-derive metric logic in SQL or prompts (ADR 0002).
 - Databricks Metric Views in `metric_views/` are **generated** from `_semantic.yml` (`make metric-views`); never edit them by hand.
 - Before running ad-hoc or generated SQL, dry-run it: `uv run python scripts/dry_run.py <file.sql|->`
-  (fails if > 1 GB; pipe `mf query ... --explain` into it with `-`).
+  (fails if > 1 GB; pipe `mf query ... --explain` into it with `-`). It follows `DBT_TARGET`:
+  a BigQuery dry run, or `EXPLAIN COST` on Databricks (`dbx`).
+- Lookup SQL on Databricks goes through `scripts/dbx_sql.py` (read-only, gold marts and metric
+  views only, cost-checked, 100 rows); on BigQuery through the read-only MCP toolbox.

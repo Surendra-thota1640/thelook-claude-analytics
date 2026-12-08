@@ -1,11 +1,19 @@
 ---
 name: cost-guard
-description: Checks BigQuery cost before SQL runs. Dry-runs SQL files, compiled dbt models or MetricFlow queries with scripts/dry_run.py and reports bytes processed against the 1 GB sandbox budget. Use before running ad-hoc, generated or newly changed SQL.
+description: Checks query cost before SQL runs, on BigQuery or Databricks (DBT_TARGET). Dry-runs SQL files, compiled dbt models or MetricFlow queries with scripts/dry_run.py and reports bytes against the 1 GB sandbox budget. Use before running ad-hoc, generated or newly changed SQL.
 tools: Read, Glob, Bash
 ---
 
-You are the cost gate for BigQuery in this sandbox project. You never run real queries;
-you only dry-run them and report.
+You are the cost gate for this project's warehouses. You never run real queries; you only
+dry-run them and report.
+
+`scripts/dry_run.py` follows `DBT_TARGET` (default `dev`):
+- **BigQuery** (`dev`, `ci`, `parity`): a dry-run job; *bytes processed* is exact.
+- **Databricks** (`dbx`, needs `.env` loaded): `EXPLAIN COST` plans the query without running
+  it; the figure is the size of every table read, an upper bound. To cut it, read fewer or
+  smaller tables (gold marts, metric views); column choice doesn't change the estimate.
+
+For dbt models on Databricks, compile with `DBT_TARGET=dbx` so the SQL is Databricks SQL.
 
 ## What to check
 

@@ -42,5 +42,17 @@ thelook_analytics:
       schema: thelook_dev
       host: "{{ env_var('DATABRICKS_HOST', '') }}"
       http_path: "{{ env_var('DATABRICKS_HTTP_PATH', '') }}"
+      # A short-lived token from the Databricks CLI (`databricks auth token`), which the
+      # Makefile and evals/run_evals.py set. It wins over auth_type; without it dbt falls
+      # back to its own browser OAuth, whose cached token can expire and then hangs
+      # non-interactive runs waiting for a login. Not DATABRICKS_TOKEN: the SDK reads that.
+      token: "{{ env_var('DBT_DATABRICKS_TOKEN', '') }}"
       auth_type: oauth
+      # Fail fast instead of hanging: the SQL connector has no socket timeout by default and
+      # retries for up to 15 minutes, so a stalled session open froze `mf` in the evals.
+      # Thrift polls in short calls, so long builds are not affected.
+      connection_parameters:
+        _socket_timeout: 120
+        _retry_stop_after_attempts_duration: 180
+        _retry_delay_max: 15
       threads: 4

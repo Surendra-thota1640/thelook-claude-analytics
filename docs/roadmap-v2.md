@@ -52,3 +52,31 @@ Follow-ups:
   new Search customers 2024, 8,710. It declines uncertified questions (signups).
 
 Status: **M3 done** (2026-12-08).
+
+## M4: AI analyst per warehouse
+
+- The `thelook-analytics` skill follows `DBT_TARGET`. `mf query` and the cost guard
+  (`scripts/dry_run.py`) are the same commands on both warehouses. The guard is a BigQuery dry
+  run or Databricks `EXPLAIN COST`. Lookups use the read-only BigQuery MCP toolbox or
+  `scripts/dbx_sql.py`, which allows one query on gold marts and metric views, checks its cost
+  and returns at most 100 rows.
+- The golden questions are portable: one SQL per question runs on both warehouses, and all
+  20 expected answers are identical on BigQuery and Databricks.
+- The evals score both analysts on the same 20 questions:
+
+| Analyst | Warehouse | Score | Report |
+|---|---|---|---|
+| Claude | BigQuery (`dev`) | **20/20** | [eval-results.md](eval-results.md) |
+| Claude | Databricks (`dbx`) | **20/20** | [eval-results-dbx.md](eval-results-dbx.md) |
+| Genie | Databricks (`dbx`) | **19/20** | [eval-results-dbx-genie.md](eval-results-dbx-genie.md) |
+
+  Genie only sees the certified metric views. It declines the order-ID lookup, as it should,
+  but answers "signups" with the new-customer count instead of declining.
+- Eval hardening:
+  - the analyst can't read the answer key (`evals/`, the result reports);
+  - MCP servers are loaded explicitly for each warehouse;
+  - a timed-out question kills its whole process group and gets one retry, noted in the report;
+  - `make evals` keeps the Mac awake (`caffeinate`), because sleep kills warehouse connections;
+  - dbt gets its Databricks token from the CLI and has bounded connection timeouts.
+
+Status: **M4 done** (2026-12-08).

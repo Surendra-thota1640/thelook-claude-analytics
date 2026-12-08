@@ -53,7 +53,7 @@ make parity                        # certified metrics must match -> docs/parity
 ```
 
 The `parity` target is a BigQuery build pinned to the snapshot. `dev` (and the nightly
-build, CI and the evals) keep reading the live public dataset, unchanged.
+build and CI) keep reading the live public dataset, unchanged.
 
 ## Metric Views (BI and Genie)
 
@@ -93,6 +93,27 @@ Both are thin consumers of the certified metrics:
 The first deploy prints an id; add it to `.env` (`DATABRICKS_GENIE_SPACE_ID`,
 `DATABRICKS_DASHBOARD_ID`) so later deploys update the same objects and keep their URLs.
 
+## AI analyst on Databricks
+
+The `thelook-analytics` skill reads `DBT_TARGET` and uses that warehouse's tools:
+
+| | BigQuery (`dev`) | Databricks (`dbx`) |
+|---|---|---|
+| Metrics | `mf query` | `mf query` (same command; re-parse after switching) |
+| Cost guard | `scripts/dry_run.py`: BigQuery dry run, exact bytes | `scripts/dry_run.py`: `EXPLAIN COST`, table sizes read (upper bound) |
+| Lookups | MCP toolbox `execute_sql` (read-only) | `scripts/dbx_sql.py` (read-only) |
+
+`scripts/dbx_sql.py` parses the SQL (sqlglot) and only allows one query, on fully
+qualified tables in `thelook_dev_gold` or `thelook_dev_metrics`. It runs the cost guard
+first and returns at most 100 rows.
+
+```bash
+set -a && source .env && set +a
+DBT_TARGET=dbx claude "/thelook-analytics What was net revenue in SEK from Germany in Q3 2026?"
+make evals DBT_TARGET=dbx                 # Claude on Databricks -> docs/eval-results-dbx.md
+make evals DBT_TARGET=dbx ANALYST=genie   # Genie, same questions -> docs/eval-results-dbx-genie.md
+```
+
 ## What differs from BigQuery
 
 - **Re-parse when you switch warehouse.** `mf` reads `target/semantic_manifest.json`, which
@@ -102,4 +123,4 @@ The first deploy prints an id; add it to `.env` (`DATABRICKS_GENIE_SPACE_ID`,
 
 - The `dbx` and `parity` targets read the pinned snapshot; `dev` reads the live public
   dataset, so compare `parity` with `dbx`, never `dev` with `dbx`.
-- `scripts/dry_run.py` and the BigQuery MCP toolbox are BigQuery-only (ADR 0004).
+- The BigQuery MCP toolbox is BigQuery-only; on Databricks the skill uses `scripts/dbx_sql.py`.

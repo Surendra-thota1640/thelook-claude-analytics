@@ -1,6 +1,8 @@
 # Gold marts (the only tables to query)
 
-Dataset: `intricate-ward-516615-q8.thelook_dev_gold` (location US). Generated from
+Location by warehouse (`DBT_TARGET`, see SKILL.md): BigQuery
+`intricate-ward-516615-q8.thelook_dev_gold` (location US), Databricks
+`workspace.thelook_dev_gold`. Table and column names are the same on both. Generated from
 `dbt/models/gold/_gold.yml`; contracts are enforced, so names and types below are exact.
 If this file and the YAML disagree, the YAML wins.
 
